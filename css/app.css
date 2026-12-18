@@ -96,6 +96,7 @@ i.ln.wedge { height: 12px; background: #ff3b3b33; border: 1px dashed #ff6b6b; }
 .win { padding: 6px 0; border-top: 1px solid var(--line); }
 .win:first-child { border-top: 0; }
 .warn { color: #ffcf6e; }
+a.btnlink { display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 600; }
 .ok { color: #7be07b; } .bad { color: #ff7b7b; }
 .los { margin-top: 8px; font-size: 13.5px; }
 .prof { width: 100%; height: 84px; display: block; margin: 6px 0 4px; border-radius: 8px; background: #0c1016; }

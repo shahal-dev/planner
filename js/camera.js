@@ -355,6 +355,15 @@ export function drawViewfinder() {
     x.restore();
   }
 
+  // Planets
+  (c.planets || []).forEach((pl) => {
+    if (pl.alt < 0 || pl.mag == null || pl.mag > 6) return;
+    const q = P(pl.az, pl.alt);
+    if (!q || q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) return;
+    x.fillStyle = '#fff3d6'; x.beginPath(); x.arc(q[0], q[1], Math.max(1.5, 3 - pl.mag * 0.4), 0, 7); x.fill();
+    x.font = '10px system-ui'; x.fillStyle = '#ffe7b0'; x.textBaseline = 'middle'; x.fillText(pl.name, q[0] + 5, q[1]);
+  });
+
   // Ground below the horizon
   x.fillStyle = '#16170f';
   x.beginPath();

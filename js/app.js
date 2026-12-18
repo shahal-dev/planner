@@ -2,6 +2,7 @@ import * as astro from './astro.js';
 import * as geo from './geo.js';
 import * as cam from './camera.js';
 import * as terrain from './terrain.js';
+import * as night from './night.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -16,11 +17,11 @@ const state = {
   tap: 'red',
   base: 'sat',
   labels: true,
-  layers: { sun: true, moon: true, mw: true, black: true, paths: true, shadow: false },
+  layers: { sun: true, moon: true, mw: true, black: true, paths: true, shadow: false, meteors: true, lights: false },
   view3d: false,
   hRed: { ground: 0, offset: 1.6, auto: true },   // camera: ground elevation (m asl) + height above ground
   hBlack: { ground: 0, offset: 0, auto: true },   // subject: ground elevation + subject height
-  horizon: null, los: null,
+  horizon: null, los: null, wx: null, wxErr: false,
   shadowH: 10,
 };
 
@@ -111,6 +112,9 @@ function initMap() {
         roads: { type: 'raster', tileSize: 256, ...ROADS },
         labels: { type: 'raster', tileSize: 256, ...LABELS },
         lines: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+        lights: { type: 'raster', tileSize: 256, maxzoom: 8,
+          tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png'],
+          attribution: 'Night lights: NASA Black Marble 2016 (GIBS)' },
         dots: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
         dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
           tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], attribution: 'Terrain: AWS Terrain Tiles (Mapzen)' },
@@ -119,6 +123,8 @@ function initMap() {
         { id: 'base', type: 'raster', source: 'base' },
         { id: 'roads', type: 'raster', source: 'roads', paint: { 'raster-opacity': 0.75 }, layout: { visibility: labelsOn() ? 'visible' : 'none' } },
         { id: 'labels', type: 'raster', source: 'labels', layout: { visibility: labelsOn() ? 'visible' : 'none' } },
+        { id: 'lights', type: 'raster', source: 'lights', layout: { visibility: state.layers.lights ? 'visible' : 'none' },
+          paint: { 'raster-opacity': 0.65 } },
         { id: 'lines-glow', type: 'line', source: 'lines',
           paint: { 'line-color': '#000', 'line-opacity': 0.35, 'line-width': ['+', ['get', 'w'], 3], 'line-blur': 2 } },
         { id: 'lines', type: 'line', source: 'lines', layout: { 'line-cap': 'round' },
@@ -160,6 +166,11 @@ function initMap() {
 }
 
 function labelsOn() { return state.base === 'sat' && state.labels; }
+function syncLights() {
+  if (!map.getLayer('lights')) return;
+  map.setLayoutProperty('lights', 'visibility', state.layers.lights ? 'visible' : 'none');
+}
+
 function set3d(on) {
   state.view3d = on;
   $('btn3d').classList.toggle('on', on);
@@ -205,6 +216,7 @@ function setRed(p, fly, light) {
   if (light) { drawLines(); return; }
   refresh();
   updateTerrain();
+  clearTimeout(setRed.wt); setRed.wt = setTimeout(updateWeather, 600);
 }
 
 function setBlack(p) {
@@ -278,6 +290,10 @@ function drawLines() {
     if (state.layers.sun) now(c.sun, '#ffd23f');
     if (state.layers.moon) now(c.moon, '#e9eef5');
   }
+  if (state.layers.meteors && c.showers) {
+    c.showers.filter((x) => x.active && x.zhr >= 2 && x.rad.alt > 0).forEach((x) =>
+      feats.push({ type: 'Feature', properties: { color: '#ff7ad9', w: 2, dash: true }, geometry: { type: 'LineString', coordinates: geo.line(r, x.rad.az, L * 0.9) } }));
+  }
   if (state.layers.shadow) {
     const sh = astro.shadow(state.shadowH, c.sun);
     if (sh) feats.push({ type: 'Feature', properties: { color: '#000000', w: 7, dash: false },
@@ -325,6 +341,9 @@ function compute() {
     pathKey = pk;
   }
   c.paths = pathCache;
+  c.showers = night.showers(d, obs);
+  c.planets = night.planets(d, obs, ds);
+  c.wx = night.wxAt(state.wx, d);
   if (state.horizon) {
     const key = ds.getTime() + '|' + horizonKey;
     if (key !== crossKey) {
@@ -439,12 +458,75 @@ function renderPanels() {
     <label>Object height (m) <input type="number" id="shH" value="${state.shadowH}" inputmode="decimal"></label>
     ${sh ? `<div class="big">${geo.fmtDist(sh.length)}</div><div class="sub">pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon.</div>'}`));
 
+  html.push(weatherCard(c));
+  html.push(showerCard(c));
+  html.push(planetCard(c));
+  html.push(card('Sky darkness', '#6a5acd', `
+    <div class="sub">Turn on “Night lights” in Layers to see NASA's VIIRS Black Marble map of artificial light. For modelled sky brightness (SQM and Bortle) at this spot:</div>
+    <div class="row"><a class="btnlink" href="https://lightpollutionmap.app/?lat=${state.red.lat.toFixed(4)}&lng=${state.red.lon.toFixed(4)}&zoom=9" target="_blank" rel="noopener">Open lightpollutionmap.app here</a></div>`));
   html.push(card('Moon phases ahead', 'var(--moon)', `<dl class="kv">${c.quarters.map((q) =>
     `<dt>${q.name}</dt><dd>${DateTime.fromJSDate(q.date, { zone: state.zone }).toFormat('ccc d LLL, HH:mm')}</dd>`).join('')}</dl>`));
 
   $('dyn').innerHTML = html.join('');
   bindPanelInputs();
   drawProfile();
+}
+
+// ---------- Night sky panels ----------
+function weatherCard(c) {
+  const w = c.wx;
+  if (!w) {
+    const msg = state.wxErr ? 'Weather forecast is unavailable right now.'
+      : state.wx ? 'Forecasts cover the past day and the next 16 days. Pick a date in that range.' : 'Loading forecast…';
+    return card('Weather', '#9aa4b2', `<div class="sub">${msg}</div>`);
+  }
+  const dewRisk = w.temp - w.dew < 2.5;
+  const clear = w.cloud <= 20 ? 'Clear' : w.cloud <= 50 ? 'Partly cloudy' : w.cloud <= 85 ? 'Mostly cloudy' : 'Overcast';
+  return card('Weather at this time', '#9aa4b2', `
+    <div class="two"><div><div class="big">${Math.round(w.cloud)}%</div><div class="sub">cloud · ${clear}</div></div>
+    <div><div class="big">${Math.round(w.temp)}°C</div><div class="sub">dew point ${Math.round(w.dew)}°C</div></div></div>
+    <dl class="kv" style="margin-top:6px">
+      <dt>Low / mid / high cloud</dt><dd>${Math.round(w.low)} / ${Math.round(w.mid)} / ${Math.round(w.high)}%</dd>
+      <dt>Humidity</dt><dd>${Math.round(w.rh)}%${dewRisk ? ' <span class="warn">· dew likely</span>' : ''}</dd>
+      <dt>Wind</dt><dd>${Math.round(w.wind)} km/h</dd>
+      <dt>Visibility</dt><dd>${w.vis != null ? geo.fmtDist(w.vis) : '—'}</dd>
+      <dt>Chance of rain</dt><dd>${w.rain ?? '—'}%</dd>
+    </dl><div class="sub" style="margin-top:4px">Forecast: Open-Meteo</div>`);
+}
+
+function showerCard(c) {
+  const list = c.showers.slice().sort((a, b) => (b.active - a.active) || ((a.peak || 0) - (b.peak || 0)));
+  const act = list.filter((x) => x.active);
+  const next = list.filter((x) => !x.active && x.peak && x.peak > state.date).slice(0, 3);
+  const d = (t) => t ? DateTime.fromJSDate(t, { zone: state.zone }).toFormat('d LLL') : '—';
+  const rows = act.map((x) => {
+    const bt = night.bestTime(x, cache.obs, cache.ds);
+    return `<div class="win"><b>${x.name}</b> <span class="sub">active ${d(x.start)}–${d(x.end)}, peak ${d(x.peak)}</span>
+      <div class="sub">Now: radiant ${fmtAlt(x.rad.alt)} ${geo.compass(x.rad.az)} · about ${Math.round(x.rate)} meteors/h (ZHR ${Math.round(x.zhr)})
+      ${bt && bt.alt > 0 ? ` · best tonight ${fmtT(bt.t)}` : ''}</div></div>`;
+  }).join('');
+  return card('Meteor showers', '#ff7ad9', `${rows || '<div class="sub">No major shower active on this date.</div>'}
+    <div class="sub" style="margin-top:6px">Coming up: ${next.map((x) => `${x.name} ${d(x.peak)}`).join(' · ')}</div>
+    <div class="sub">Rates assume a perfectly dark sky; moonlight (${Math.round(c.moonI.illum * 100)}% lit) and light pollution cut them.</div>`);
+}
+
+function planetCard(c) {
+  return card('Planets', '#e0c07a', `<dl class="kv">${c.planets.map((p) =>
+    `<dt>${p.name}</dt><dd>${p.alt > 0 ? `${fmtAlt(p.alt)} ${geo.compass(p.az)}` : '<span class="sub">below horizon</span>'} · mag ${p.mag != null ? p.mag.toFixed(1) : '—'}</dd>`).join('')}</dl>
+    <div class="sub" style="margin-top:4px">${c.planets.filter((p) => p.alt > 0 && p.mag < 2).map((p) => `${p.name} in ${p.con}`).join(' · ') || 'No bright planets up right now.'}</div>`);
+}
+
+let wxSeq = 0;
+async function updateWeather() {
+  const seq = ++wxSeq;
+  state.wxErr = false;
+  try {
+    const data = await night.weather(state.red.lat, state.red.lon);
+    if (seq !== wxSeq) return;
+    state.wx = data;
+  } catch { if (seq === wxSeq) { state.wxErr = true; state.wx = null; } }
+  dayCurveKey = '';
+  refresh();
 }
 
 // ---------- Terrain ----------
@@ -588,6 +670,15 @@ function drawChart() {
   for (let i = 0; i < pts.length - 1; i++) {
     g.fillStyle = skyColor(pts[i].s);
     g.fillRect(X(pts[i].t), 0, X(pts[i + 1].t) - X(pts[i].t) + 1, H);
+  }
+  // cloud cover strip along the top
+  if (state.wx) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const w = night.wxAt(state.wx, pts[i].t);
+      if (!w) continue;
+      g.fillStyle = `rgba(220,225,235,${(w.cloud / 100) * 0.85})`;
+      g.fillRect(X(pts[i].t), 0, X(pts[i + 1].t) - X(pts[i].t) + 1, 8);
+    }
   }
   // horizon and 45°
   g.strokeStyle = '#ffffff55'; g.lineWidth = 1;
@@ -846,14 +937,15 @@ function init() {
   syncLabels();
   $('btn3d').onclick = () => set3d(!state.view3d);
   map.on('load', () => { if (state.view3d) set3d(true); });
-  [['lySun', 'sun'], ['lyMoon', 'moon'], ['lyMw', 'mw'], ['lyBlack', 'black'], ['lyPaths', 'paths'], ['lyShadow', 'shadow']].forEach(([id, k]) => {
+  [['lySun', 'sun'], ['lyMoon', 'moon'], ['lyMw', 'mw'], ['lyBlack', 'black'], ['lyPaths', 'paths'], ['lyShadow', 'shadow'], ['lyMeteors', 'meteors'], ['lyLights', 'lights']].forEach(([id, k]) => {
     $(id).checked = state.layers[k];
-    $(id).onchange = () => { state.layers[k] = $(id).checked; if (state.layers[k] === undefined) state.layers[k] = false; drawLines(); persist(); };
+    $(id).onchange = () => { state.layers[k] = $(id).checked; if (k === 'lights') syncLights(); drawLines(); persist(); };
   });
 
   if (state.hRed.auto === undefined) state.hRed.auto = true;
   if (state.hBlack.auto === undefined) state.hBlack.auto = true;
   updateTerrain();
+  updateWeather();
   window.addEventListener('hashchange', () => { if (readHash()) { setRed(state.red, true); syncTimeInputs(); } });
   refresh();
 }

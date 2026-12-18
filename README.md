@@ -11,6 +11,10 @@ A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map 
 - **Map lines** from the Red Pin: sunrise, sunset, current Sun; moonrise, moonset, current Moon; Milky Way core (dashed, when up); camera→subject.
 - **Sky paths**: Sun, Moon and Milky Way core paths drawn around the Red Pin (polar view: nearer the pin = higher in the sky) with hour dots and labels.
 - **Shadow layer** and a **3D button** that tilts the map over real terrain.
+- **Weather**: Open-Meteo forecast (past day + 16 days) for the chosen hour: total/low/mid/high cloud, temperature, dew point with a dew warning, humidity, wind, visibility, rain chance. Cloud cover is also drawn as a strip on top of the time chart.
+- **Meteor showers**: 13 major showers (IMO values) with activity window, peak date, radiant position, estimated rate now and best time tonight; radiant direction drawn on the map.
+- **Planets**: altitude, direction, magnitude and constellation for Mercury–Neptune; bright planets also appear in the viewfinder.
+- **Light pollution**: NASA VIIRS Black Marble night-lights overlay, plus a button that opens lightpollutionmap.app at the Red Pin for modelled SQM/Bortle.
 - **Time bar**: drag through the day over a Sun/Moon altitude graph coloured by light (night, twilights, blue, golden, day). Date/time inputs, ±1 day, Now, and one-tap jumps to sunrise, golden hour, sunset, moonrise and more.
 - **Panels**: Sun & Moon now (with phase), rise/set with azimuths, twilights + golden/blue hour, Milky Way core visibility tonight (with Moon interference), camera→subject, shadow length, next Moon phases.
 - **Camera and lens**: about 65 camera bodies and 95 lenses (plus your own), focal-length slider, aperture, landscape/portrait, and presets. It shows field of view, equivalent focal length, frame width at the subject, how much of the frame the Moon fills, the NPF and 500-rule exposure limits for sharp stars, and hyperfocal distance.
