@@ -17,47 +17,53 @@
     <input id="q" type="search" placeholder="Search a place or paste lat, lon" aria-label="Search a place or coordinates">
     <ul id="results" class="results" hidden></ul>
   </form>
-  <nav class="tools">
-    <button id="btnGps" title="Put Red Pin at my location" aria-label="My location">◎</button>
-    <button id="btnFind" title="Find a date when the Sun or Moon is at a position">Find</button>
-    <button id="btnLayers" title="Map type and layers">Layers</button>
-    <button id="btnPlans" title="Save and load plans">Plans</button>
-    <button id="btnShare" title="Copy a link to this plan">Share</button>
+  <button id="btnGps" class="icon" title="Put the camera pin at my location" aria-label="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <nav class="tools" aria-label="Tools">
+    <button id="btnCam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Camera</span></button>
+    <button id="btnFind"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Find</span></button>
+    <button id="btnLayers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></svg><span>Layers</span></button>
+    <button id="btnPlans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Plans</span></button>
+    <button id="btnShare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg><span>Share</span></button>
   </nav>
 </header>
 
 <main class="stage">
+  <div class="mapwrap">
   <div id="map" class="map"></div>
-  <div class="tapmode" role="group" aria-label="Map tap places">
+  <div class="mapctl">
+    <button id="mapType" title="Switch between satellite and map">Map</button>
+    <button id="btnKey" aria-expanded="false" aria-controls="legend">Key</button>
+  </div>
+  <div id="legend" class="legend" hidden>
+    <div><i class="pin red"></i><span><b>Red Pin</b>: where you stand with the camera</span></div>
+    <div><i class="pin black"></i><span><b>Black Pin</b>: your subject (optional)</span></div>
+    <div><i class="ln" style="background:#ffd23f;height:4px"></i>Sunrise direction</div>
+    <div><i class="ln" style="background:#ff6a1a;height:4px"></i>Sunset direction</div>
+    <div><i class="ln" style="background:#ff9b2f"></i>Sun at the chosen time</div>
+    <div><i class="ln" style="background:#b9e0ff;height:4px"></i>Moonrise direction</div>
+    <div><i class="ln" style="background:#3d6fd8;height:4px"></i>Moonset direction</div>
+    <div><i class="ln" style="background:#7cc0ff"></i>Moon at the chosen time</div>
+    <div><i class="ln dash" style="--c:#c39bff"></i>Milky Way core (when up)</div>
+    <div><i class="ln dash" style="--c:#fff"></i>Camera → subject</div>
+    <div><i class="ln wedge"></i>What your lens sees</div>
+    <p>Lines start at the Red Pin and point the way you'd face. When the thin Sun or Moon line crosses your subject, it's behind the subject at that time.</p>
+  </div>
+  <div class="tapmode" role="group" aria-label="Tapping the map places">
     <span>Tap places</span>
     <button id="tapRed" class="on" aria-pressed="true"><i class="pin red"></i>Camera</button>
     <button id="tapBlack" aria-pressed="false"><i class="pin black"></i>Subject</button>
-  </div>
-  <button id="mapType" class="maptype" title="Switch between satellite and map">Map</button>
-  <div class="mapkey">
-    <button id="btnKey" aria-expanded="false" aria-controls="legend">Key</button>
-    <div id="legend" class="legend" hidden>
-      <div><i class="pin red"></i><span><b>Red Pin</b>: where you stand with the camera</span></div>
-      <div><i class="pin black"></i><span><b>Black Pin</b>: your subject (optional)</span></div>
-      <div><i class="ln" style="background:#ffd23f;height:4px"></i>Sunrise direction</div>
-      <div><i class="ln" style="background:#ff6a1a;height:4px"></i>Sunset direction</div>
-      <div><i class="ln" style="background:#ff9b2f"></i>Sun at the chosen time</div>
-      <div><i class="ln" style="background:#b9e0ff;height:4px"></i>Moonrise direction</div>
-      <div><i class="ln" style="background:#3d6fd8;height:4px"></i>Moonset direction</div>
-      <div><i class="ln" style="background:#7cc0ff"></i>Moon at the chosen time</div>
-      <div><i class="ln dash" style="--c:#c39bff"></i>Milky Way core (when up)</div>
-      <div><i class="ln dash" style="--c:#fff"></i>Camera → subject</div>
-      <div><i class="ln wedge"></i>What your lens sees</div>
-      <p>Lines start at the Red Pin and point the way you'd face. When the thin Sun or Moon line crosses your subject, it's behind the subject at that time.</p>
-    </div>
   </div>
   <div id="vf" class="vf" hidden title="Viewfinder preview: tap to enlarge">
     <canvas id="vfCanvas" aria-label="Simulated view through the lens"></canvas>
     <div id="vfNote" class="vfnote"></div>
   </div>
+  </div>
   <aside id="panels" class="panels" aria-label="Planner panels">
-    <section id="gearCard" class="card gear"></section>
-    <div id="dyn"></div>
+    <button id="sheetToggle" class="grip" aria-expanded="false" aria-label="Show all panels"><span></span></button>
+    <div class="cards">
+      <section id="camSum" class="card"></section>
+      <div id="dyn"></div>
+    </div>
   </aside>
 </main>
 
@@ -73,6 +79,11 @@
   <div class="events" id="events"></div>
   <canvas id="chart" aria-label="Sun and Moon altitude through the day; drag to change time"></canvas>
 </footer>
+
+<dialog id="dlgCam" class="dlg">
+  <div class="dlghead"><h2>Camera and lens</h2><button id="camClose" class="primary">Done</button></div>
+  <section id="gearCard" class="gear"></section>
+</dialog>
 
 <!-- Dialogs -->
 <dialog id="dlgLayers" class="dlg">

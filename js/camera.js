@@ -73,7 +73,6 @@ export function renderCard() {
   const presets = ctx.store.get('presets', []);
   const el = $('gearCard');
   el.innerHTML = `
-    <h3><span class="sw" style="background:#ff3b3b"></span>Camera and lens</h3>
     <label>Camera <select id="gCam">${grouped(allCams(), camLabel, s.cam)}</select></label>
     <label>Lens <select id="gLens">${grouped(allLenses(), lensLabel, s.lens)}</select></label>
     <label>Focal length <span class="focal"><input id="gFocal" type="range" min="${s.lens[2]}" max="${s.lens[3]}" step="1" value="${s.focal}" ${s.lens[2] === s.lens[3] ? 'disabled' : ''}><b id="gFocalV">${s.focal} mm</b></span></label>
@@ -187,7 +186,30 @@ function bindCard() {
   };
 }
 
+function renderSummary() {
+  const s = g(), o = optics(), c = ctx.cache, el = $('camSum');
+  if (!el) return;
+  const aimTxt = { subject: 'the subject', moon: 'the Moon', sun: 'the Sun', manual: 'a set direction' }[s.aim];
+  const moonPct = c.moonI ? c.moonI.diamDeg / o.hfov * 100 : 0;
+  el.innerHTML = `
+    <h3><span class="sw" style="background:#ff3b3b"></span>Camera</h3>
+    <div class="big">${esc(s.cam[1])} · ${s.focal} mm</div>
+    <div class="sub">${esc(s.lens[1])} · f/${s.aperture} · ${s.orient}</div>
+    <dl class="kv" style="margin-top:6px">
+      <dt>Field of view</dt><dd>${o.hfov.toFixed(1)}° × ${o.vfov.toFixed(1)}°</dd>
+      <dt>Pointing at</dt><dd>${aimTxt}</dd>
+      <dt>Moon fills</dt><dd>${moonPct.toFixed(1)}% of width</dd>
+      <dt>Stars sharp up to</dt><dd>${npf(s.aperture, s.focal, o.pitch).toFixed(1)} s</dd>
+    </dl>
+    <div class="row"><button type="button" class="primary grow" data-open-cam>Change camera and lens</button></div>`;
+  el.querySelector('[data-open-cam]').onclick = openCam;
+}
+
+export function openCam() { renderCard(); $('dlgCam').showModal(); }
+
 function updateOutputs() {
+  renderSummary();
+  if (!$('dlgCam').open && $('gOut') && $('gOut').childElementCount) return;
   const s = g(), o = optics(), sub = subject();
   const c = ctx.cache;
   const moonPct = c.moonI ? c.moonI.diamDeg / o.hfov * 100 : 0;
@@ -388,6 +410,8 @@ export function init(c) {
     drawFov();
   });
   $('vf').onclick = () => { $('vf').classList.toggle('big'); drawViewfinder(); };
+  $('btnCam').onclick = openCam;
+  $('camClose').onclick = () => $('dlgCam').close();
   new ResizeObserver(() => drawViewfinder()).observe($('vf'));
   renderCard();
 }

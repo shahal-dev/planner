@@ -145,7 +145,10 @@ function initMap() {
     if (state.tap === 'black') setBlack(p); else setRed(p, false);
   });
   map.on('moveend', drawLines);
-  map.on('load', () => { drawLines(); });
+  map.on('load', () => {
+    drawLines();
+    document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  });
 }
 
 function labelsOn() { return state.base === 'sat' && state.labels; }
@@ -446,6 +449,9 @@ function drawChart() {
   dot(cache.moon.alt, '#9fd3ff'); dot(cache.sun.alt, '#ffb347');
   g.fillStyle = '#fff'; g.font = '600 12px system-ui';
   g.fillText(fmtT(state.date), Math.min(cx + 6, W - 40), 14);
+  const zl = 'UTC' + DateTime.fromJSDate(state.date, { zone: state.zone }).toFormat('ZZ');
+  g.font = '11px system-ui'; g.fillStyle = '#ffffffb0';
+  g.fillText(zl, 6, 13);
 }
 
 function initChart() {
@@ -629,6 +635,12 @@ function init() {
   initFind();
   initPlans();
 
+  $('sheetToggle').onclick = () => {
+    const open = !$('panels').classList.contains('open');
+    $('panels').classList.toggle('open', open);
+    $('sheetToggle').setAttribute('aria-expanded', open);
+    setTimeout(() => map.resize(), 260);
+  };
   $('btnKey').onclick = () => { const l = $('legend'); l.hidden = !l.hidden; $('btnKey').setAttribute('aria-expanded', !l.hidden); };
   $('tapRed').onclick = () => setTap('red');
   $('tapBlack').onclick = () => setTap('black');
