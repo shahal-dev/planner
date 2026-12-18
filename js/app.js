@@ -241,7 +241,7 @@ function lineLength() {
 }
 
 let cache = {};
-let hourLabels = [];
+let hourLabels = [], labelKey = '';
 let pathKey = '', pathCache = null;
 function drawLines() {
   if (!map || !map.getSource('lines')) return;
@@ -265,7 +265,9 @@ function drawLines() {
   if (state.layers.mw && c.gc && c.gc.alt > 0) add('gc', c.gc.az, 3, true);
   // Sky paths in a polar view around the Red Pin: distance from the pin = how low the body is.
   const dots = [];
-  hourLabels.forEach((m) => m.remove()); hourLabels = [];
+  const lk = `${pathKey}|${Math.round(L)}|${state.layers.paths}${state.layers.sun}${state.layers.moon}|${r.lat},${r.lon}`;
+  const rebuildLabels = lk !== labelKey;
+  if (rebuildLabels) { hourLabels.forEach((m) => m.remove()); hourLabels = []; labelKey = lk; }
   if (state.layers.paths && c.paths) {
     const R = L * 0.8;
     const polar = (p) => geo.destination(r, p.az, R * (1 - p.alt / 90));
@@ -277,7 +279,7 @@ function drawLines() {
         const q = polar(p); seg.push([q.lon, q.lat]);
         if (p.t.getTime() % 3600000 === 0) {
           dots.push({ type: 'Feature', properties: { color, r: 3.5 }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } });
-          if (labels) {
+          if (labels && rebuildLabels) {
             const el = document.createElement('div'); el.className = 'hourlbl'; el.style.color = color;
             el.textContent = DateTime.fromJSDate(p.t, { zone: state.zone }).toFormat('H');
             hourLabels.push(new maplibregl.Marker({ element: el, anchor: 'left', offset: [5, 0] }).setLngLat([q.lon, q.lat]).addTo(map));
@@ -316,23 +318,27 @@ function drawLines() {
 }
 
 // ---------- Computation ----------
-let crossKey = '', crossCache = {};
+let crossKey = '', crossCache = {}, dayKey = '', dayCache = {};
 function compute() {
   const obs = astro.observer(state.red.lat, state.red.lon, state.hRed.ground + state.hRed.offset);
   const d = state.date, ds = dayStart();
+  // Things that depend only on the day and place are cached; positions are recomputed every time.
+  const dk = `${ds.getTime()}|${state.red.lat.toFixed(4)},${state.red.lon.toFixed(4)}|${obs.height}`;
+  if (dk !== dayKey) {
+    dayCache = {
+      sunRS: astro.riseSet('Sun', obs, ds), moonRS: astro.riseSet('Moon', obs, ds),
+      sunT: astro.sunTimes(obs, ds), gcWins: astro.gcWindows(obs, ds), quarters: astro.nextQuarters(ds, 4),
+    };
+    dayKey = dk;
+  }
   const c = {
-    obs, ds,
+    obs, ds, ...dayCache,
     sun: astro.bodyPos('Sun', d, obs),
     moon: astro.bodyPos('Moon', d, obs),
     gc: astro.gcPos(d, obs),
-    sunRS: astro.riseSet('Sun', obs, ds),
-    moonRS: astro.riseSet('Moon', obs, ds),
-    sunT: astro.sunTimes(obs, ds),
     moonI: astro.moonInfo(d),
   };
   c.arch = astro.milkyWayArchTop(d, obs);
-  c.gcWins = astro.gcWindows(obs, ds);
-  c.quarters = astro.nextQuarters(ds, 4);
   const pk = ds.getTime() + '|' + state.red.lat.toFixed(3) + ',' + state.red.lon.toFixed(3);
   if (pk !== pathKey) {
     const de = new Date(ds.getTime() + 864e5);

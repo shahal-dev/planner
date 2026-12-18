@@ -267,7 +267,6 @@ progress { width: 100%; margin-top: 10px; accent-color: var(--accent); }
   .timectl input[type=time] { flex: 0 0 auto; width: 116px; }
   .timectl #dayPrev, .timectl #dayNext { width: 34px; min-height: 36px; }
   .timectl #btnNow { min-height: 36px; padding: 0 10px; }
-  .timectl #btnCal { width: 36px; min-height: 36px; flex: none; }
   .zone { display: none; }
   .events { padding: 5px 0; }
   .events button { min-height: 28px; font-size: 12px; padding: 0 8px; }

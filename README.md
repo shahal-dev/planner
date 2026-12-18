@@ -87,6 +87,11 @@ Base map tiles come from public servers with usage policies: OpenStreetMap's til
 - Milky Way core = Sgr A* (RA 17h45m40s, Dec −29°00′28″), counted visible when above 0° in astronomical darkness.
 - Terrain: AWS Terrain Tiles (Terrarium, ~30 m SRTM-based in most places). Horizon sampled 60 m–40 km out, 1° steps, with Earth curvature and standard refraction (k = 0.13). Buildings and trees are not in the terrain model.
 
-## Next up
+## Still to do
 
-Terrain elevation (DEM) for pins and line-of-sight, Milky Way and meteor-shower layers, eclipses, field of view / depth of field, the light-pollution layer, and the 3D view.
+- Drone mode (frame footprint on the ground for a drone's altitude and gimbal tilt)
+- Eclipse path of totality drawn on the map
+- Own light-pollution tiles with SQM/Bortle values (from VIIRS / World Atlas)
+- Google Photorealistic 3D view (opt-in, needs an API key)
+- Stars in the viewfinder, satellite (ISS/Starlink) passes, aurora forecast, seeing/transparency
+- Best-site finder (darkest, clearest spot within a drive)
