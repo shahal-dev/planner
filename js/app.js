@@ -3,6 +3,7 @@ import * as geo from './geo.js';
 import * as cam from './camera.js';
 import * as terrain from './terrain.js';
 import * as night from './night.js';
+import * as eclipse from './eclipse.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -459,6 +460,7 @@ function renderPanels() {
     ${sh ? `<div class="big">${geo.fmtDist(sh.length)}</div><div class="sub">pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon.</div>'}`));
 
   html.push(weatherCard(c));
+  html.push(eclipseCard(c));
   html.push(showerCard(c));
   html.push(planetCard(c));
   html.push(card('Sky darkness', '#6a5acd', `
@@ -470,6 +472,29 @@ function renderPanels() {
   $('dyn').innerHTML = html.join('');
   bindPanelInputs();
   drawProfile();
+}
+
+// ---------- Eclipses ----------
+function eclipseCard(c) {
+  const from = c.ds;
+  const sol = eclipse.localSolar(c.obs, from, 3);
+  const lun = eclipse.lunar(c.obs, from, 4);
+  const glob = eclipse.globalSolar(from, 3);
+  const dt = (t) => DateTime.fromJSDate(t, { zone: state.zone }).toFormat('d LLL yyyy');
+  const go = (t, label) => `<button class="chip" data-go-time="${t.getTime()}">${label} ${fmtT(t)}</button>`;
+  const solHtml = sol.map((e) => `<div class="win"><b>${dt(e.peak.t)}</b> · ${e.kind} · ${Math.round(e.obscuration * 100)}% of the Sun covered
+    <div class="chips">${e.p1 ? go(e.p1.t, 'Starts') : ''}${e.t1 ? go(e.t1.t, 'Total from') : ''}${go(e.peak.t, 'Peak')}${e.t2 ? go(e.t2.t, 'Total until') : ''}${e.p2 ? go(e.p2.t, 'Ends') : ''}</div>
+    <div class="sub">Sun at peak: ${fmtAlt(e.peak.alt)}${e.p1 && e.p1.alt < 0 ? ' · starts before sunrise' : ''}${e.p2 && e.p2.alt < 0 ? ' · ends after sunset' : ''}</div></div>`).join('')
+    || '<div class="sub">No solar eclipse visible from here in the next few years.</div>';
+  const lunHtml = lun.map((e) => `<div class="win"><b>${dt(e.peak)}</b> · ${e.kind} lunar eclipse ${e.anyVisible ? '' : '<span class="sub">· not visible here</span>'}
+    ${e.anyVisible ? `<div class="chips">${e.pen ? go(e.pen[0], 'Penumbral') : ''}${e.par ? go(e.par[0], 'Partial') : ''}${e.tot ? go(e.tot[0], 'Total') : ''}${go(e.peak, 'Peak')}</div>
+    <div class="sub">Moon at peak: ${fmtAlt(e.peakAlt)}</div>` : ''}</div>`).join('');
+  const globHtml = glob.map((e) => `<div class="win"><b>${dt(e.peak)}</b> · ${e.kind}, greatest at ${e.lat.toFixed(1)}°, ${e.lon.toFixed(1)}°
+    <div class="chips"><button class="chip" data-go-pin="${e.lat},${e.lon},${e.peak.getTime()}">Move camera there</button></div></div>`).join('');
+  return card('Eclipses', '#f5f5f5', `
+    <div class="sub">Solar, seen from the camera pin</div>${solHtml}
+    <div class="sub" style="margin-top:8px">Lunar</div>${lunHtml}
+    <div class="sub" style="margin-top:8px">Total and annular eclipses worldwide</div>${globHtml}`);
 }
 
 // ---------- Night sky panels ----------
@@ -615,6 +640,12 @@ function bindPanelInputs() {
   num('hBlackG', (v) => { state.hBlack.ground = v; state.hBlack.auto = false; updateTerrain(false); });
   num('hBlackO', (v) => { state.hBlack.offset = v; updateTerrain(false); });
   num('shH', (v) => (state.shadowH = v));
+  $('dyn').querySelectorAll('[data-go-time]').forEach((b) => (b.onclick = () => setDate(new Date(+b.dataset.goTime))));
+  $('dyn').querySelectorAll('[data-go-pin]').forEach((b) => (b.onclick = () => {
+    const [la, lo, t] = b.dataset.goPin.split(',').map(Number);
+    state.date = new Date(t); setRed({ lat: la, lon: lo }, true); syncTimeInputs();
+    map.flyTo({ center: [lo, la], zoom: 6 });
+  }));
   const al = $('alignBtn'); if (al) al.onclick = () => { openFind(); useBlackForFind(); };
   const cb = $('clearBlack'); if (cb) cb.onclick = () => { state.black = null; blackMk.remove(); refresh(); };
 }
