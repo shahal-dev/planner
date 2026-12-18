@@ -6,6 +6,10 @@
 <title>Photo planner</title>
 <meta name="description" content="Free photo planner: Sun, Moon and Milky Way positions on a map for any place and time.">
 <meta name="theme-color" content="#101318">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%23ff9b2f%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/app.css">
@@ -34,6 +38,7 @@
   <div class="mapctl">
     <button id="mapType" title="Switch between satellite and map">Map</button>
     <button id="btn3d" aria-pressed="false" title="Tilt the map and show terrain in 3D">3D</button>
+    <button id="btnAR" title="See Sun, Moon and Milky Way paths through your phone camera">AR</button>
     <button id="btnKey" aria-expanded="false" aria-controls="legend">Key</button>
   </div>
   <div id="legend" class="legend" hidden>
@@ -76,11 +81,27 @@
     <input id="timeIn" type="time" aria-label="Time" step="60">
     <button id="dayNext" aria-label="Next day">›</button>
     <button id="btnNow">Now</button>
+    <button id="btnCal" class="icon" title="Month calendar" aria-label="Month calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button>
     <span id="zone" class="zone"></span>
   </div>
   <div class="events" id="events"></div>
   <canvas id="chart" aria-label="Sun and Moon altitude through the day; drag to change time"></canvas>
 </footer>
+
+<div id="arView" class="arview" hidden>
+  <video id="arVideo" playsinline muted></video>
+  <canvas id="arCanvas"></canvas>
+  <div class="artop"><span id="arInfo"></span><button id="arCal">Help</button><button id="arClose" class="primary">Close</button></div>
+  <p id="arMsg" class="armsg"></p>
+  <div class="arbottom"><input id="arTime" type="range" min="0" max="1439" step="5" aria-label="Time of day"></div>
+</div>
+
+<dialog id="dlgCal" class="dlg wide">
+  <div class="dlghead"><button id="calPrev" aria-label="Previous month">‹</button><h2 id="calTitle"></h2><button id="calNext" aria-label="Next month">›</button><span class="grow"></span><button id="calClose" class="primary">Done</button></div>
+  <div class="calhead"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+  <div id="calGrid" class="calgrid"></div>
+  <p class="hint">Bar = hours of dark sky with the Moon down. MW = hours the Milky Way core is above 10° in that dark sky. Tap a day to open it at 21:00.</p>
+</dialog>
 
 <dialog id="dlgCam" class="dlg">
   <div class="dlghead"><h2>Camera and lens</h2><button id="camClose" class="primary">Done</button></div>
@@ -158,6 +179,7 @@
     <div class="row"><input id="planName" placeholder="Name this plan"><button type="button" id="planSave" class="primary">Save</button></div>
     <ul id="planList" class="planlist"></ul>
     <p class="hint">Plans are saved in this browser only. Use Share to send one.</p>
+    <div class="row"><button type="button" id="expIcs">Add to calendar (.ics)</button><button type="button" id="expKml">Google Earth (.kml)</button></div>
     <div class="row end"><button value="close">Close</button></div>
   </form>
 </dialog>

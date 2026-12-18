@@ -5,6 +5,8 @@ import * as terrain from './terrain.js';
 import * as night from './night.js';
 import * as eclipse from './eclipse.js';
 import * as skyui from './skyui.js';
+import * as ar from './ar.js';
+import * as calendar from './calendar.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -881,6 +883,40 @@ function initFind() {
   $('dlgFind').addEventListener('close', () => { cancelFind?.(); $('fProg').hidden = true; });
 }
 
+// ---------- Exports ----------
+function download(name, mime, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function initExports() {
+  const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  $('expIcs').onclick = () => {
+    const c = cache, s = state.date, e = new Date(s.getTime() + 3600e3);
+    const desc = [`Sun ${c.sun.alt.toFixed(1)}° az ${c.sun.az.toFixed(1)}°`, `Moon ${c.moon.alt.toFixed(1)}° az ${c.moon.az.toFixed(1)}° (${Math.round(c.moonI.illum * 100)}% lit)`,
+      `Sunrise ${fmtT(c.sunRS.rise)}, sunset ${fmtT(c.sunRS.set)}`, shareUrl()].join('\\n');
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Photo planner//EN', 'BEGIN:VEVENT',
+      `UID:${Date.now()}@photo-planner`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(s)}`, `DTEND:${stamp(e)}`,
+      `SUMMARY:${($('planName').value || 'Photo plan').replace(/[,;]/g, ' ')}`, `GEO:${state.red.lat.toFixed(6)};${state.red.lon.toFixed(6)}`,
+      `LOCATION:${state.red.lat.toFixed(6)}\\, ${state.red.lon.toFixed(6)}`, `DESCRIPTION:${desc}`,
+      'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'DESCRIPTION:Photo plan in 1 hour', 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    download('photo-plan.ics', 'text/calendar', ics);
+  };
+  $('expKml').onclick = () => {
+    const c = cache, r = state.red, L = 3000;
+    const ln = (name, az, color) => az == null ? '' : `<Placemark><name>${name}</name><Style><LineStyle><color>${color}</color><width>3</width></LineStyle></Style><LineString><coordinates>${geo.line(r, az, L, 8).map((p) => p.join(',')).join(' ')}</coordinates></LineString></Placemark>`;
+    const pin = (name, p) => `<Placemark><name>${name}</name><Point><coordinates>${p.lon},${p.lat}</coordinates></Point></Placemark>`;
+    const kml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Photo plan ${fmtDT(state.date)}</name>
+${pin('Camera', r)}${state.black ? pin('Subject', state.black) : ''}
+${ln('Sunrise', c.sunRS.riseAz, 'ff3fd2ff')}${ln('Sunset', c.sunRS.setAz, 'ff1a6aff')}${ln('Moonrise', c.moonRS.riseAz, 'ffffe0b9')}${ln('Moonset', c.moonRS.setAz, 'ffd86f3d')}
+${c.sun.alt > 0 ? ln('Sun now', c.sun.az, 'ff2f9bff') : ''}${c.moon.alt > 0 ? ln('Moon now', c.moon.az, 'ffffc07c') : ''}
+</Document></kml>`;
+    download('photo-plan.kml', 'application/vnd.google-earth.kml+xml', kml);
+  };
+}
+
 // ---------- Plans ----------
 function renderPlans() {
   const plans = store.get('plans', []);
@@ -922,6 +958,10 @@ function init() {
   syncTimeInputs();
   compute();
   cam.init({ state, get cache() { return cache; }, map, store, persist, toast, lineLength });
+  const shared = { state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, dayStart };
+  ar.init(shared);
+  calendar.init(shared);
+  initExports();
   skyui.init({ state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, optics: cam.optics });
   initChart();
   initSearch();
@@ -986,3 +1026,4 @@ function init() {
 }
 
 init();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

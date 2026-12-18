@@ -94,7 +94,7 @@ export function lineOfSight(prof, eyeAsl, subjGround, subjHeight) {
   let maxAng = -90, at = null;
   for (let i = 1; i < prof.length - 1; i++) {
     const p = prof[i];
-    if (p.d < 30) continue; // ignore the ground right at the tripod
+    if (p.d < 100 || D - p.d < 60) continue; // ignore terrain-model noise right at the camera and at the subject
     const a = geo.elevationAngle(eyeAsl, p.e, p.d);
     if (a > maxAng) { maxAng = a; at = p; }
   }
@@ -108,7 +108,8 @@ export function lineOfSight(prof, eyeAsl, subjGround, subjHeight) {
 // 360° terrain horizon around a point: array[az] = altitude angle (deg) of the skyline.
 export async function horizon(p, eyeAsl, maxDist = 40000, onPartial) {
   const dists = [];
-  for (let d = 60; d < maxDist; d *= 1.09) dists.push(d);
+  // Start 250 m out: closer than that the 30 m terrain model is dominated by trees, buildings and noise.
+  for (let d = 250; d < maxDist; d *= 1.08) dists.push(d);
   const zNear = 13, zFar = 11, split = 3000;
   const near = [], far = [];
   for (let az = 0; az < 360; az += 10) for (const d of dists) (d < split ? near : far).push(geo.destination(p, az, d));
