@@ -2,6 +2,7 @@
 import { CAMERAS, LENSES, camLabel, lensLabel, fov, npf, rule500, hyperfocal } from './gear.js';
 import * as geo from './geo.js';
 import * as astro from './astro.js';
+import { horizonAt } from './terrain.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -358,8 +359,9 @@ export function drawViewfinder() {
   x.fillStyle = '#16170f';
   x.beginPath();
   let first = true;
+  const HZ = ctx.state.horizon;
   for (let a = azRange[0]; a <= azRange[1]; a += 0.5) {
-    const p = P(a, 0); if (!p) continue;
+    const p = P(a, horizonAt(HZ, a)); if (!p) continue;
     first ? x.moveTo(p[0], p[1]) : x.lineTo(p[0], p[1]); first = false;
   }
   x.lineTo(W + 10, H + 10); x.lineTo(-10, H + 10); x.closePath(); x.fill();

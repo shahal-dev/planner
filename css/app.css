@@ -96,6 +96,10 @@ i.ln.wedge { height: 12px; background: #ff3b3b33; border: 1px dashed #ff6b6b; }
 .win { padding: 6px 0; border-top: 1px solid var(--line); }
 .win:first-child { border-top: 0; }
 .warn { color: #ffcf6e; }
+.ok { color: #7be07b; } .bad { color: #ff7b7b; }
+.los { margin-top: 8px; font-size: 13.5px; }
+.prof { width: 100%; height: 84px; display: block; margin: 6px 0 4px; border-radius: 8px; background: #0c1016; }
+.card label small { color: var(--dim); font-weight: 400; display: block; font-size: 11.5px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .row.end { justify-content: flex-end; }
 .row input { flex: 1; }

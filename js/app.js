@@ -1,6 +1,7 @@
 import * as astro from './astro.js';
 import * as geo from './geo.js';
 import * as cam from './camera.js';
+import * as terrain from './terrain.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -16,8 +17,9 @@ const state = {
   base: 'sat',
   labels: true,
   layers: { sun: true, moon: true, mw: true, black: true },
-  hRed: { ground: 0, offset: 1.6 },   // camera: ground elevation (m asl) + height above ground
-  hBlack: { ground: 0, offset: 0 },   // subject: ground elevation + subject height
+  hRed: { ground: 0, offset: 1.6, auto: true },   // camera: ground elevation (m asl) + height above ground
+  hBlack: { ground: 0, offset: 0, auto: true },   // subject: ground elevation + subject height
+  horizon: null, los: null,
   shadowH: 10,
 };
 
@@ -182,6 +184,7 @@ function setRed(p, fly, light) {
   if (fly) map.flyTo({ center: [state.red.lon, state.red.lat], zoom: Math.max(map.getZoom(), 14) });
   if (light) { drawLines(); return; }
   refresh();
+  updateTerrain();
 }
 
 function setBlack(p) {
@@ -189,6 +192,7 @@ function setBlack(p) {
   blackMk.setLngLat([p.lon, p.lat]).addTo(map);
   state.layers.black = true; $('lyBlack').checked = true;
   refresh();
+  updateTerrain(false);
 }
 
 // Length of azimuth lines: most of the visible map.
@@ -214,11 +218,11 @@ function drawLines() {
   const c = cache;
   if (state.layers.sun && c.sunRS) {
     add('sunrise', c.sunRS.riseAz, 5); add('sunset', c.sunRS.setAz, 5);
-    if (c.sun.alt > -1) add('sun', c.sun.az, 3);
+    if (c.sun.alt > -1) add('sun', c.sun.az, 3, c.sun.alt < terrain.horizonAt(state.horizon, c.sun.az));
   }
   if (state.layers.moon && c.moonRS) {
     add('moonrise', c.moonRS.riseAz, 5); add('moonset', c.moonRS.setAz, 5);
-    if (c.moon.alt > -1) add('moon', c.moon.az, 3);
+    if (c.moon.alt > -1) add('moon', c.moon.az, 3, c.moon.alt < terrain.horizonAt(state.horizon, c.moon.az));
   }
   if (state.layers.mw && c.gc && c.gc.alt > 0) add('gc', c.gc.az, 3, true);
   if (state.layers.black && state.black) {
@@ -233,6 +237,7 @@ function drawLines() {
 }
 
 // ---------- Computation ----------
+let crossKey = '', crossCache = {};
 function compute() {
   const obs = astro.observer(state.red.lat, state.red.lon, state.hRed.ground + state.hRed.offset);
   const d = state.date, ds = dayStart();
@@ -249,6 +254,16 @@ function compute() {
   c.arch = astro.milkyWayArchTop(d, obs);
   c.gcWins = astro.gcWindows(obs, ds);
   c.quarters = astro.nextQuarters(ds, 4);
+  if (state.horizon) {
+    const key = ds.getTime() + '|' + horizonKey;
+    if (key !== crossKey) {
+      const H = state.horizon, de = new Date(ds.getTime() + 864e5);
+      const hf = (az) => terrain.horizonAt(H, az);
+      crossCache = { tSun: astro.horizonCrossings('Sun', obs, ds, de, hf), tMoon: astro.horizonCrossings('Moon', obs, ds, de, hf) };
+      crossKey = key;
+    }
+    Object.assign(c, crossCache);
+  }
   cache = c;
 }
 
@@ -291,7 +306,7 @@ function renderPanels() {
       <dt>Sunset</dt><dd>${fmtTA(c.sunRS.set, c.sunRS.setAz)}</dd>
       <dt>Moonrise</dt><dd>${fmtTA(c.moonRS.rise, c.moonRS.riseAz)}</dd>
       <dt>Moonset</dt><dd>${fmtTA(c.moonRS.set, c.moonRS.setAz)}</dd>
-    </dl>`));
+    </dl>${terrainRows(c)}`));
 
   const span = (a, b) => `${fmtT(a)}–${fmtT(b)}`;
   html.push(card('Twilight, golden and blue hour', 'var(--moonset)', `
@@ -338,10 +353,11 @@ function renderPanels() {
         <dt>Moon width there</dt><dd>${geo.fmtDist(moonW)}</dd>
         <dt>Sun width there</dt><dd>${geo.fmtDist(sunW)}</dd>
       </dl>
-      <label>Camera ground elevation (m) <input type="number" id="hRedG" value="${state.hRed.ground}" inputmode="decimal"></label>
+      ${losHtml()}
+      <label><span>Camera ground elevation (m)${state.hRed.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hRedG" value="${state.hRed.ground}" inputmode="decimal"></label>
       <label>Camera height above ground (m) <input type="number" id="hRedO" value="${state.hRed.offset}" inputmode="decimal"></label>
-      <label>Subject ground elevation (m) <input type="number" id="hBlackG" value="${state.hBlack.ground}" inputmode="decimal"></label>
-      <label>Subject height (m) <input type="number" id="hBlackO" value="${state.hBlack.offset}" inputmode="decimal"></label>
+      <label><span>Subject ground elevation (m)${state.hBlack.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hBlackG" value="${state.hBlack.ground}" inputmode="decimal"></label>
+      <label><span>Subject height above its ground (m)<small>e.g. a building or tree</small></span> <input type="number" id="hBlackO" value="${state.hBlack.offset}" inputmode="decimal"></label>
       <div class="row"><button id="alignBtn" class="primary">Find Moon/Sun over subject</button><button id="clearBlack">Remove</button></div>`));
   } else {
     html.push(card('Camera → subject', '#fff', `<div class="sub">Switch “Tap places” to Subject and tap the map to place the Black Pin. You'll get distance, direction, the angle to the subject's top, and a search for when the Sun or Moon lines up with it.</div>`));
@@ -357,14 +373,94 @@ function renderPanels() {
 
   $('dyn').innerHTML = html.join('');
   bindPanelInputs();
+  drawProfile();
+}
+
+// ---------- Terrain ----------
+function terrainRows(c) {
+  if (!state.horizon) return `<div class="sub" style="margin-top:6px">${terrainBusy ? 'Reading terrain around the camera…' : ''}</div>`;
+  const pick = (list, dir) => (list || []).filter((x) => x.dir === dir);
+  const sr = pick(c.tSun, 1)[0], ss = pick(c.tSun, -1).slice(-1)[0];
+  const mr = pick(c.tMoon, 1)[0], ms = pick(c.tMoon, -1).slice(-1)[0];
+  const row = (k, e) => `<dt>${k}</dt><dd>${e ? `${fmtT(e.t)} · ${fmtAz(e.az)}` : '—'}</dd>`;
+  return `<div class="sub" style="margin:8px 0 2px">Over the real terrain horizon</div><dl class="kv">
+    ${row('Sun appears', sr)}${row('Sun disappears', ss)}${row('Moon appears', mr)}${row('Moon disappears', ms)}</dl>`;
+}
+
+function losHtml() {
+  const L = state.los;
+  if (!L) return `<div class="sub" style="margin-top:6px">${terrainBusy ? 'Checking terrain between camera and subject…' : ''}</div>`;
+  const msg = L.clear
+    ? '<span class="ok">Clear line of sight to the subject.</span>'
+    : L.visibleM <= 0.5
+      ? `<span class="bad">Subject hidden by terrain</span> (ridge ${geo.fmtDist(L.at.d)} away, ${Math.round(L.at.e)} m).`
+      : `<span class="warn">Terrain hides the lowest ${Math.round(L.hiddenBelow)} m</span> of the subject (ridge ${geo.fmtDist(L.at.d)} away).`;
+  return `<div class="los">${msg}</div><canvas id="profCv" class="prof" aria-label="Terrain profile from camera to subject"></canvas>`;
+}
+
+function drawProfile() {
+  const cv = $('profCv'), L = state.los;
+  if (!cv || !L) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const P = L.prof, D = P[P.length - 1].d;
+  const eye = state.hRed.ground + state.hRed.offset, top = state.hBlack.ground + state.hBlack.offset;
+  // Earth curvature drop relative to the camera, so the sight line is straight on screen.
+  const R = 6371008.8, k = 0.13;
+  const adj = (e, d) => e - d * d * (1 - k) / (2 * R);
+  const ys = P.map((p) => adj(p.e, p.d)).concat([eye, adj(top, D)]);
+  const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.12 + 2;
+  const X = (d) => d / D * (W - 4) + 2, Y = (e) => H - 4 - (e - lo + pad) / (hi - lo + 2 * pad) * (H - 8);
+  g.fillStyle = '#3a3324'; g.beginPath(); g.moveTo(X(0), H);
+  P.forEach((p) => g.lineTo(X(p.d), Y(adj(p.e, p.d)))); g.lineTo(X(D), H); g.closePath(); g.fill();
+  g.strokeStyle = '#8a7a55'; g.lineWidth = 1; g.beginPath();
+  P.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, X(p.d), Y(adj(p.e, p.d)))); g.stroke();
+  g.strokeStyle = '#fff'; g.fillStyle = '#fff';
+  g.fillRect(X(D) - 2, Y(adj(top, D)), 4, Y(adj(state.hBlack.ground, D)) - Y(adj(top, D)));
+  g.setLineDash([4, 3]); g.strokeStyle = L.clear ? '#7be07b' : '#ffcf6e';
+  g.beginPath(); g.moveTo(X(0), Y(eye)); g.lineTo(X(D), Y(adj(top, D))); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#ff3b3b'; g.beginPath(); g.arc(X(0), Y(eye), 3.5, 0, 7); g.fill();
+}
+
+let terrainSeq = 0, terrainBusy = false, horizonKey = '';
+async function updateTerrain(withHorizon = true) {
+  const seq = ++terrainSeq;
+  terrainBusy = true;
+  await new Promise((r) => setTimeout(r, 250));
+  if (seq !== terrainSeq) return;
+  try {
+    const [er, eb] = await Promise.all([
+      state.hRed.auto ? terrain.elevation(state.red) : null,
+      state.black && state.hBlack.auto ? terrain.elevation(state.black) : null,
+    ]);
+    if (seq !== terrainSeq) return;
+    if (er != null) state.hRed.ground = Math.round(er);
+    if (eb != null) state.hBlack.ground = Math.round(eb);
+    if (state.black) {
+      const prof = await terrain.profile(state.red, state.black);
+      if (seq !== terrainSeq) return;
+      state.los = { prof, ...terrain.lineOfSight(prof, state.hRed.ground + state.hRed.offset, state.hBlack.ground, state.hBlack.offset) };
+    } else state.los = null;
+    refresh();
+    const key = `${state.red.lat.toFixed(4)},${state.red.lon.toFixed(4)},${state.hRed.ground + state.hRed.offset}`;
+    if (withHorizon !== false && key !== horizonKey) {
+      state.horizon = null;
+      const h = await terrain.horizon(state.red, state.hRed.ground + state.hRed.offset);
+      if (seq !== terrainSeq) return;
+      state.horizon = h; horizonKey = key;
+    }
+  } finally {
+    if (seq === terrainSeq) { terrainBusy = false; refresh(); }
+  }
 }
 
 function bindPanelInputs() {
   const num = (id, fn) => { const e = $(id); if (e) e.addEventListener('change', () => { const v = parseFloat(e.value); if (Number.isFinite(v)) { fn(v); persist(); refresh(); } }); };
-  num('hRedG', (v) => (state.hRed.ground = v));
-  num('hRedO', (v) => (state.hRed.offset = v));
-  num('hBlackG', (v) => (state.hBlack.ground = v));
-  num('hBlackO', (v) => (state.hBlack.offset = v));
+  num('hRedG', (v) => { state.hRed.ground = v; state.hRed.auto = false; updateTerrain(); });
+  num('hRedO', (v) => { state.hRed.offset = v; updateTerrain(); });
+  num('hBlackG', (v) => { state.hBlack.ground = v; state.hBlack.auto = false; updateTerrain(false); });
+  num('hBlackO', (v) => { state.hBlack.offset = v; updateTerrain(false); });
   num('shH', (v) => (state.shadowH = v));
   const al = $('alignBtn'); if (al) al.onclick = () => { openFind(); useBlackForFind(); };
   const cb = $('clearBlack'); if (cb) cb.onclick = () => { state.black = null; blackMk.remove(); refresh(); };
@@ -682,6 +778,9 @@ function init() {
     $(id).onchange = () => { state.layers[k] = $(id).checked; drawLines(); persist(); };
   });
 
+  if (state.hRed.auto === undefined) state.hRed.auto = true;
+  if (state.hBlack.auto === undefined) state.hBlack.auto = true;
+  updateTerrain();
   window.addEventListener('hashchange', () => { if (readHash()) { setRed(state.red, true); syncTimeInputs(); } });
   refresh();
 }

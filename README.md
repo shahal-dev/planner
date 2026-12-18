@@ -7,6 +7,7 @@ A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map 
 - **Map** with Streets (OpenStreetMap), Satellite (Esri) and Terrain (OpenTopoMap) base maps.
 - **Red Pin** (camera): drag it, tap the map, search a place, paste coordinates (decimal or DMS), or use GPS.
 - **Black Pin** (subject): distance, azimuth, the altitude angle to the subject's top (with Earth curvature and refraction), and how wide the Sun/Moon looks at that distance.
+- **Terrain**: ground elevation for both pins is read automatically from AWS Terrain Tiles. The camera→subject card shows an elevation profile and whether terrain blocks the view (and how much of the subject is hidden). A 360° terrain horizon around the camera gives the times the Sun and Moon actually appear over and disappear behind mountains; Sun/Moon lines turn dashed when hidden by terrain, and the viewfinder draws the real skyline.
 - **Map lines** from the Red Pin: sunrise, sunset, current Sun; moonrise, moonset, current Moon; Milky Way core (dashed, when up); camera→subject.
 - **Time bar**: drag through the day over a Sun/Moon altitude graph coloured by light (night, twilights, blue, golden, day). Date/time inputs, ±1 day, Now, and one-tap jumps to sunrise, golden hour, sunset, moonrise and more.
 - **Panels**: Sun & Moon now (with phase), rise/set with azimuths, twilights + golden/blue hour, Milky Way core visibility tonight (with Moon interference), camera→subject, shadow length, next Moon phases.
@@ -65,7 +66,7 @@ Base map tiles come from public servers with usage policies: OpenStreetMap's til
 - Sun/Moon positions are topocentric and refracted; rise/set uses the upper limb at standard refraction.
 - Golden hour = Sun from +6° to −4°; blue hour = −4° to −6°.
 - Milky Way core = Sgr A* (RA 17h45m40s, Dec −29°00′28″), counted visible when above 0° in astronomical darkness.
-- Heights are typed in by hand for now; terrain elevation from a DEM comes in the next version.
+- Terrain: AWS Terrain Tiles (Terrarium, ~30 m SRTM-based in most places). Horizon sampled 60 m–40 km out, 1° steps, with Earth curvature and standard refraction (k = 0.13). Buildings and trees are not in the terrain model.
 
 ## Next up
 

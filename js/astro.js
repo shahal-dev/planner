@@ -215,3 +215,25 @@ export function lightLabel(sunAlt) {
   if (sunAlt >= -18) return 'Astro twilight';
   return 'Night';
 }
+
+// Times when `body` crosses a horizon profile hFn(az) within [start, end].
+// Returns [{t, dir:+1 rise | -1 set, az}]
+export function horizonCrossings(body, obs, start, end, hFn, stepMin = 2) {
+  const f = (d) => { const p = bodyPos(body, d, obs); return { v: p.alt - hFn(p.az), az: p.az }; };
+  const out = [];
+  let t0 = start.getTime(), p0 = f(start);
+  for (let t = t0 + stepMin * 60000; t <= end.getTime(); t += stepMin * 60000) {
+    const p1 = f(new Date(t));
+    if ((p0.v < 0) !== (p1.v < 0)) {
+      let a = t - stepMin * 60000, b = t, va = p0.v;
+      for (let i = 0; i < 12; i++) {
+        const m = (a + b) / 2, vm = f(new Date(m)).v;
+        if ((vm < 0) === (va < 0)) { a = m; va = vm; } else b = m;
+      }
+      const tt = new Date((a + b) / 2);
+      out.push({ t: tt, dir: p1.v > 0 ? 1 : -1, az: bodyPos(body, tt, obs).az });
+    }
+    p0 = p1;
+  }
+  return out;
+}

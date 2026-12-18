@@ -1,0 +1,138 @@
+// Terrain elevation from AWS Terrain Tiles (Terrarium encoding, public dataset, CORS enabled).
+// elevation (m) = R*256 + G + B/256 - 32768
+import * as geo from './geo.js';
+
+const URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const cache = new Map(); // key -> Promise<Float32Array|null>
+
+function tileXY(lat, lon, z) {
+  const n = 2 ** z;
+  const x = (lon + 180) / 360 * n;
+  const r = lat * Math.PI / 180;
+  const y = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+  return [x, y];
+}
+
+function loadTile(z, x, y) {
+  const n = 2 ** z;
+  x = ((x % n) + n) % n;
+  const key = `${z}/${x}/${y}`;
+  if (cache.has(key)) return cache.get(key);
+  const p = fetch(URL(z, x, y))
+    .then((r) => (r.ok ? r.blob() : null))
+    .then((b) => (b ? createImageBitmap(b) : null))
+    .then((img) => {
+      if (!img) return null;
+      const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, 256, 256).data;
+      const out = new Float32Array(256 * 256);
+      for (let i = 0; i < out.length; i++) out[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+      return out;
+    })
+    .catch(() => null);
+  cache.set(key, p);
+  if (cache.size > 400) cache.delete(cache.keys().next().value);
+  return p;
+}
+
+// Synchronous lookup in already-loaded tiles (returns null if missing).
+const ready = new Map();
+function sampleLoaded(lat, lon, z) {
+  const [fx, fy] = tileXY(lat, lon, z);
+  const tx = Math.floor(fx), ty = Math.floor(fy);
+  const t = ready.get(`${z}/${tx}/${ty}`);
+  if (!t) return null;
+  const px = Math.min(255, Math.max(0, (fx - tx) * 256 - 0.5));
+  const py = Math.min(255, Math.max(0, (fy - ty) * 256 - 0.5));
+  const x0 = Math.floor(px), y0 = Math.floor(py), x1 = Math.min(255, x0 + 1), y1 = Math.min(255, y0 + 1);
+  const ax = px - x0, ay = py - y0;
+  const v = (x, y) => t[y * 256 + x];
+  return v(x0, y0) * (1 - ax) * (1 - ay) + v(x1, y0) * ax * (1 - ay) + v(x0, y1) * (1 - ax) * ay + v(x1, y1) * ax * ay;
+}
+
+async function ensure(points, z) {
+  const need = new Set();
+  for (const p of points) {
+    const [fx, fy] = tileXY(p.lat, p.lon, z);
+    need.add(`${z}/${Math.floor(fx)}/${Math.floor(fy)}`);
+  }
+  await Promise.all([...need].map(async (k) => {
+    if (ready.has(k)) return;
+    const [zz, x, y] = k.split('/').map(Number);
+    const t = await loadTile(zz, x, y);
+    if (t) ready.set(k, t);
+  }));
+}
+
+export async function elevation(p, z = 13) {
+  await ensure([p], z);
+  const e = sampleLoaded(p.lat, p.lon, z);
+  return e == null ? null : Math.max(e, -430);
+}
+
+// Elevation profile from a to b: [{d, lat, lon, e}]
+export async function profile(a, b, n = 120) {
+  const dist = geo.distance(a, b);
+  const z = dist < 3000 ? 14 : dist < 15000 ? 13 : dist < 60000 ? 12 : 11;
+  const brg = geo.bearing(a, b);
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const d = dist * i / n;
+    pts.push({ d, ...geo.destination(a, brg, d) });
+  }
+  await ensure(pts, z);
+  pts.forEach((p) => (p.e = sampleLoaded(p.lat, p.lon, z) ?? 0));
+  return pts;
+}
+
+// Line of sight from camera eye (height eyeAsl) to subject (ground gb + height hs) over profile.
+export function lineOfSight(prof, eyeAsl, subjGround, subjHeight) {
+  const last = prof[prof.length - 1];
+  const D = last.d;
+  let maxAng = -90, at = null;
+  for (let i = 1; i < prof.length - 1; i++) {
+    const p = prof[i];
+    if (p.d < 30) continue; // ignore the ground right at the tripod
+    const a = geo.elevationAngle(eyeAsl, p.e, p.d);
+    if (a > maxAng) { maxAng = a; at = p; }
+  }
+  const topAng = geo.elevationAngle(eyeAsl, subjGround + subjHeight, D);
+  const baseAng = geo.elevationAngle(eyeAsl, subjGround, D);
+  // Height on the subject that the blocking ridge reaches.
+  const blockH = maxAng <= baseAng ? 0 : Math.min(subjHeight, (Math.tan(maxAng * Math.PI / 180) - Math.tan(baseAng * Math.PI / 180)) * D);
+  return { maxAng, at, topAng, baseAng, hiddenBelow: blockH, visibleM: Math.max(0, subjHeight - blockH), clear: blockH <= 0.5 };
+}
+
+// 360° terrain horizon around a point: array[az] = altitude angle (deg) of the skyline.
+export async function horizon(p, eyeAsl, maxDist = 40000, onPartial) {
+  const dists = [];
+  for (let d = 60; d < maxDist; d *= 1.09) dists.push(d);
+  const zNear = 13, zFar = 11, split = 3000;
+  const near = [], far = [];
+  for (let az = 0; az < 360; az += 10) for (const d of dists) (d < split ? near : far).push(geo.destination(p, az, d));
+  await Promise.all([ensure(near, zNear), ensure(far, zFar)]);
+  const out = new Float32Array(360);
+  for (let az = 0; az < 360; az++) {
+    let best = -geo.horizonDip(Math.max(0, eyeAsl));
+    for (const d of dists) {
+      const q = geo.destination(p, az, d);
+      const z = d < split ? zNear : zFar;
+      let e = sampleLoaded(q.lat, q.lon, z);
+      if (e == null) { await ensure([q], z); e = sampleLoaded(q.lat, q.lon, z); }
+      if (e == null) continue;
+      const a = geo.elevationAngle(eyeAsl, e, d);
+      if (a > best) best = a;
+    }
+    out[az] = best;
+    if (onPartial && az % 60 === 59) onPartial(out, az);
+  }
+  return out;
+}
+
+export function horizonAt(h, az) {
+  if (!h) return 0;
+  const a = ((az % 360) + 360) % 360, i = Math.floor(a), f = a - i;
+  return h[i] * (1 - f) + h[(i + 1) % 360] * f;
+}
