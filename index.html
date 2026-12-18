@@ -34,7 +34,31 @@
     <button id="tapBlack" aria-pressed="false"><i class="pin black"></i>Subject</button>
   </div>
   <button id="mapType" class="maptype" title="Switch between satellite and map">Map</button>
-  <aside id="panels" class="panels" aria-label="Planner panels"></aside>
+  <div class="mapkey">
+    <button id="btnKey" aria-expanded="false" aria-controls="legend">Key</button>
+    <div id="legend" class="legend" hidden>
+      <div><i class="pin red"></i><span><b>Red Pin</b>: where you stand with the camera</span></div>
+      <div><i class="pin black"></i><span><b>Black Pin</b>: your subject (optional)</span></div>
+      <div><i class="ln" style="background:#ffd23f;height:4px"></i>Sunrise direction</div>
+      <div><i class="ln" style="background:#ff6a1a;height:4px"></i>Sunset direction</div>
+      <div><i class="ln" style="background:#ff9b2f"></i>Sun at the chosen time</div>
+      <div><i class="ln" style="background:#b9e0ff;height:4px"></i>Moonrise direction</div>
+      <div><i class="ln" style="background:#3d6fd8;height:4px"></i>Moonset direction</div>
+      <div><i class="ln" style="background:#7cc0ff"></i>Moon at the chosen time</div>
+      <div><i class="ln dash" style="--c:#c39bff"></i>Milky Way core (when up)</div>
+      <div><i class="ln dash" style="--c:#fff"></i>Camera → subject</div>
+      <div><i class="ln wedge"></i>What your lens sees</div>
+      <p>Lines start at the Red Pin and point the way you'd face. When the thin Sun or Moon line crosses your subject, it's behind the subject at that time.</p>
+    </div>
+  </div>
+  <div id="vf" class="vf" hidden title="Viewfinder preview: tap to enlarge">
+    <canvas id="vfCanvas" aria-label="Simulated view through the lens"></canvas>
+    <div id="vfNote" class="vfnote"></div>
+  </div>
+  <aside id="panels" class="panels" aria-label="Planner panels">
+    <section id="gearCard" class="card gear"></section>
+    <div id="dyn"></div>
+  </aside>
 </main>
 
 <footer class="timebar">

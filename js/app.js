@@ -1,5 +1,6 @@
 import * as astro from './astro.js';
 import * as geo from './geo.js';
+import * as cam from './camera.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -135,7 +136,7 @@ function initMap() {
   redMk.on('dragend', () => { const p = redMk.getLngLat(); setRed({ lat: p.lat, lon: p.lng }, false); });
 
   blackMk = new maplibregl.Marker({ element: pinEl('#111', '#fff'), draggable: true, anchor: 'bottom' });
-  blackMk.on('drag', () => { const p = blackMk.getLngLat(); state.black = { lat: p.lat, lon: p.lng }; drawLines(); renderPanels(); });
+  blackMk.on('drag', () => { const p = blackMk.getLngLat(); state.black = { lat: p.lat, lon: p.lng }; drawLines(); renderPanels(); cam.update(); });
   blackMk.on('dragend', () => persist());
   if (state.black) blackMk.setLngLat([state.black.lon, state.black.lat]).addTo(map);
 
@@ -222,6 +223,7 @@ function drawLines() {
       geometry: { type: 'LineString', coordinates: [[r.lon, r.lat], [state.black.lon, state.black.lat]] } });
   }
   map.getSource('lines').setData({ type: 'FeatureCollection', features: feats });
+  cam.drawFov(L);
   if (state.black) {
     if (state.layers.black) blackMk.addTo(map); else blackMk.remove();
   }
@@ -350,7 +352,7 @@ function renderPanels() {
   html.push(card('Moon phases ahead', 'var(--moon)', `<dl class="kv">${c.quarters.map((q) =>
     `<dt>${q.name}</dt><dd>${DateTime.fromJSDate(q.date, { zone: state.zone }).toFormat('ccc d LLL, HH:mm')}</dd>`).join('')}</dl>`));
 
-  $('panels').innerHTML = html.join('');
+  $('dyn').innerHTML = html.join('');
   bindPanelInputs();
 }
 
@@ -485,6 +487,7 @@ function refresh(fast) {
     compute();
     drawLines();
     drawChart();
+    cam.update();
     if (!fast) { renderPanels(); renderEvents(); persist(); }
     else renderPanelsThrottled();
   });
@@ -497,7 +500,7 @@ function renderPanelsThrottled() {
 
 function persist() {
   store.set('state', { red: state.red, black: state.black, base: state.base, labels: state.labels, layers: state.layers,
-    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH });
+    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH, gear: state.gear });
   history.replaceState(null, '', shareUrl());
 }
 
@@ -620,11 +623,13 @@ function init() {
   initMap();
   syncTimeInputs();
   compute();
+  cam.init({ state, get cache() { return cache; }, map, store, persist, toast, lineLength });
   initChart();
   initSearch();
   initFind();
   initPlans();
 
+  $('btnKey').onclick = () => { const l = $('legend'); l.hidden = !l.hidden; $('btnKey').setAttribute('aria-expanded', !l.hidden); };
   $('tapRed').onclick = () => setTap('red');
   $('tapBlack').onclick = () => setTap('black');
   function setTap(t) {

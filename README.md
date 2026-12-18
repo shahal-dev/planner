@@ -10,6 +10,10 @@ A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map 
 - **Map lines** from the Red Pin: sunrise, sunset, current Sun; moonrise, moonset, current Moon; Milky Way core (dashed, when up); camera→subject.
 - **Time bar**: drag through the day over a Sun/Moon altitude graph coloured by light (night, twilights, blue, golden, day). Date/time inputs, ±1 day, Now, and one-tap jumps to sunrise, golden hour, sunset, moonrise and more.
 - **Panels**: Sun & Moon now (with phase), rise/set with azimuths, twilights + golden/blue hour, Milky Way core visibility tonight (with Moon interference), camera→subject, shadow length, next Moon phases.
+- **Camera and lens**: about 65 camera bodies and 95 lenses (plus your own), focal-length slider, aperture, landscape/portrait, and presets. It shows field of view, equivalent focal length, frame width at the subject, how much of the frame the Moon fills, the NPF and 500-rule exposure limits for sharp stars, and hyperfocal distance.
+- **Field of view on the map**: a red wedge from the Red Pin showing what the lens sees, pointed at the subject, the Moon, the Sun, or a direction you set.
+- **Viewfinder preview**: a simulated frame with sky colour, horizon, the subject's silhouette, the Sun and Moon at true size and phase, and the Milky Way band at night. Tap it to enlarge.
+- **Map key**: a legend explaining every pin and line.
 - **Find**: reverse search for when the Sun or Moon will be at an azimuth (and altitude) ± tolerance over 1–60 months, filtered by light. "Use subject" aims at the Black Pin.
 - **Plans**: save/load in the browser; **Share** copies a link containing the whole plan.
 - Times are shown in the location's own time zone, worked out offline from the coordinates.
@@ -39,6 +43,8 @@ index.html          page layout and dialogs
 css/app.css         styles (dark theme, phone + desktop layouts)
 js/app.js           map, pins, panels, time bar, search, Find, plans
 js/astro.js         astronomy (Sun/Moon/Milky Way, rise/set, twilights, Find search)
+js/camera.js        camera/lens picker, presets, FoV wedge, viewfinder
+js/gear.js          camera and lens database, FoV/NPF/hyperfocal formulas
 js/geo.js           distance, bearing, lines, elevation angle, coordinate parsing
 vendor/             bundled libraries (no CDN needed)
 ```
