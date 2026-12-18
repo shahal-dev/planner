@@ -1,0 +1,672 @@
+import * as astro from './astro.js';
+import * as geo from './geo.js';
+
+const { DateTime } = luxon;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- State ----------
+const state = {
+  red: { lat: 27.1751, lon: 78.0421 },          // default: Taj Mahal, Agra
+  black: null,
+  date: new Date(),
+  zone: 'UTC',
+  tap: 'red',
+  base: 'sat',
+  labels: true,
+  layers: { sun: true, moon: true, mw: true, black: true },
+  hRed: { ground: 0, offset: 1.6 },   // camera: ground elevation (m asl) + height above ground
+  hBlack: { ground: 0, offset: 0 },   // subject: ground elevation + subject height
+  shadowH: 10,
+};
+
+// ---------- Persistence ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('pp.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('pp.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};
+
+function readHash() {
+  const m = location.hash.match(/^#p=([^&]+)/);
+  if (!m) return false;
+  const v = m[1].split(',').map(Number);
+  if (v.length >= 3 && v.slice(0, 3).every(Number.isFinite)) {
+    state.red = { lat: v[0], lon: v[1] };
+    state.date = new Date(v[2] * 1000);
+    if (v.length >= 5 && Number.isFinite(v[3])) state.black = { lat: v[3], lon: v[4] };
+    return true;
+  }
+  return false;
+}
+function shareUrl() {
+  const r = state.red, b = state.black;
+  const parts = [r.lat.toFixed(6), r.lon.toFixed(6), Math.round(state.date / 1000)];
+  if (b) parts.push(b.lat.toFixed(6), b.lon.toFixed(6));
+  return location.origin + location.pathname + '#p=' + parts.join(',');
+}
+
+// ---------- Formatting ----------
+const fmtT = (d) => d ? DateTime.fromJSDate(d, { zone: state.zone }).toFormat('HH:mm') : '—';
+const fmtDT = (d) => DateTime.fromJSDate(d, { zone: state.zone }).toFormat('ccc d LLL yyyy, HH:mm');
+const fmtAz = (a) => a == null ? '' : `${a.toFixed(1)}° ${geo.compass(a)}`;
+const fmtTA = (d, a) => d ? `${fmtT(d)} · ${fmtAz(a)}` : 'none today';
+const fmtAlt = (a) => `${a.toFixed(1)}°`;
+const dayStart = () => DateTime.fromJSDate(state.date, { zone: state.zone }).startOf('day').toJSDate();
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- Map ----------
+const BASES = {
+  osm: { tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], maxzoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
+  sat: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], maxzoom: 19,
+    attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+  topo: { tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png'], maxzoom: 17,
+    attribution: '© OpenStreetMap contributors, SRTM | © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
+};
+
+const LABELS = {
+  tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+  maxzoom: 19, attribution: 'Labels © Esri',
+};
+const ROADS = {
+  tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
+  maxzoom: 19, attribution: '',
+};
+
+const LINE_COLORS = {
+  sun: '#ff9b2f', sunrise: '#ffd23f', sunset: '#ff6a1a',
+  moon: '#7cc0ff', moonrise: '#b9e0ff', moonset: '#3d6fd8',
+  gc: '#c39bff', black: '#ffffff',
+};
+
+function pinEl(color, ring) {
+  const el = document.createElement('div');
+  el.className = 'mk';
+  el.innerHTML = `<svg viewBox="0 0 26 36" width="26" height="36" aria-hidden="true">
+    <path d="M13 35s11-12.2 11-21A11 11 0 0 0 2 14c0 8.8 11 21 11 21z" fill="${color}" stroke="${ring}" stroke-width="2"/>
+    <circle cx="13" cy="14" r="4" fill="${ring}"/></svg>`;
+  return el;
+}
+
+let map, redMk, blackMk;
+
+function initMap() {
+  map = new maplibregl.Map({
+    container: 'map',
+    style: {
+      version: 8,
+      sources: {
+        base: { type: 'raster', tileSize: 256, ...BASES[state.base] },
+        roads: { type: 'raster', tileSize: 256, ...ROADS },
+        labels: { type: 'raster', tileSize: 256, ...LABELS },
+        lines: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      },
+      layers: [
+        { id: 'base', type: 'raster', source: 'base' },
+        { id: 'roads', type: 'raster', source: 'roads', paint: { 'raster-opacity': 0.75 }, layout: { visibility: labelsOn() ? 'visible' : 'none' } },
+        { id: 'labels', type: 'raster', source: 'labels', layout: { visibility: labelsOn() ? 'visible' : 'none' } },
+        { id: 'lines-glow', type: 'line', source: 'lines',
+          paint: { 'line-color': '#000', 'line-opacity': 0.35, 'line-width': ['+', ['get', 'w'], 3], 'line-blur': 2 } },
+        { id: 'lines', type: 'line', source: 'lines', layout: { 'line-cap': 'round' },
+          paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-dasharray': [1, 0] },
+          filter: ['!=', ['get', 'dash'], true] },
+        { id: 'lines-dash', type: 'line', source: 'lines',
+          paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2] },
+          filter: ['==', ['get', 'dash'], true] },
+      ],
+    },
+    center: [state.red.lon, state.red.lat],
+    zoom: 15,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+  redMk = new maplibregl.Marker({ element: pinEl('#ff3b3b', '#fff'), draggable: true, anchor: 'bottom' })
+    .setLngLat([state.red.lon, state.red.lat]).addTo(map);
+  redMk.on('drag', () => { const p = redMk.getLngLat(); setRed({ lat: p.lat, lon: p.lng }, false, true); });
+  redMk.on('dragend', () => { const p = redMk.getLngLat(); setRed({ lat: p.lat, lon: p.lng }, false); });
+
+  blackMk = new maplibregl.Marker({ element: pinEl('#111', '#fff'), draggable: true, anchor: 'bottom' });
+  blackMk.on('drag', () => { const p = blackMk.getLngLat(); state.black = { lat: p.lat, lon: p.lng }; drawLines(); renderPanels(); });
+  blackMk.on('dragend', () => persist());
+  if (state.black) blackMk.setLngLat([state.black.lon, state.black.lat]).addTo(map);
+
+  map.on('click', (e) => {
+    const p = { lat: e.lngLat.lat, lon: e.lngLat.lng };
+    if (state.tap === 'black') setBlack(p); else setRed(p, false);
+  });
+  map.on('moveend', drawLines);
+  map.on('load', () => { drawLines(); });
+}
+
+function labelsOn() { return state.base === 'sat' && state.labels; }
+function syncLabels() {
+  const v = labelsOn() ? 'visible' : 'none';
+  ['roads', 'labels'].forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', v));
+  const t = $('mapType');
+  if (t) t.textContent = state.base === 'sat' ? 'Map' : 'Satellite';
+  document.querySelectorAll('input[name=base]').forEach((r) => (r.checked = r.value === state.base));
+}
+
+function setBase(b) {
+  state.base = b;
+  const src = map.getSource('base');
+  if (src && src.setTiles) {
+    src.setTiles(BASES[b].tiles);
+  } else {
+    map.removeLayer('base'); map.removeSource('base');
+    map.addSource('base', { type: 'raster', tileSize: 256, ...BASES[b] });
+    map.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'roads');
+  }
+  syncLabels();
+  persist();
+}
+
+function setRed(p, fly, light) {
+  state.red = { lat: p.lat, lon: ((p.lon + 540) % 360) - 180 };
+  redMk.setLngLat([state.red.lon, state.red.lat]);
+  const z = tzlookup(state.red.lat, state.red.lon);
+  if (z !== state.zone) { state.zone = z; syncTimeInputs(); }
+  if (fly) map.flyTo({ center: [state.red.lon, state.red.lat], zoom: Math.max(map.getZoom(), 14) });
+  if (light) { drawLines(); return; }
+  refresh();
+}
+
+function setBlack(p) {
+  state.black = p;
+  blackMk.setLngLat([p.lon, p.lat]).addTo(map);
+  state.layers.black = true; $('lyBlack').checked = true;
+  refresh();
+}
+
+// Length of azimuth lines: most of the visible map.
+function lineLength() {
+  const b = map.getBounds();
+  const c = { lat: state.red.lat, lon: state.red.lon };
+  const corners = [b.getNorthEast(), b.getSouthWest(), b.getNorthWest(), b.getSouthEast()]
+    .map((q) => geo.distance(c, { lat: q.lat, lon: q.lng }));
+  return Math.max(...corners) * 1.05;
+}
+
+let cache = {};
+function drawLines() {
+  if (!map || !map.getSource('lines')) return;
+  const L = lineLength();
+  const r = state.red;
+  const feats = [];
+  const add = (kind, az, w, dash) => {
+    if (az == null) return;
+    feats.push({ type: 'Feature', properties: { color: LINE_COLORS[kind], w, dash: !!dash },
+      geometry: { type: 'LineString', coordinates: geo.line(r, az, L) } });
+  };
+  const c = cache;
+  if (state.layers.sun && c.sunRS) {
+    add('sunrise', c.sunRS.riseAz, 5); add('sunset', c.sunRS.setAz, 5);
+    if (c.sun.alt > -1) add('sun', c.sun.az, 3);
+  }
+  if (state.layers.moon && c.moonRS) {
+    add('moonrise', c.moonRS.riseAz, 5); add('moonset', c.moonRS.setAz, 5);
+    if (c.moon.alt > -1) add('moon', c.moon.az, 3);
+  }
+  if (state.layers.mw && c.gc && c.gc.alt > 0) add('gc', c.gc.az, 3, true);
+  if (state.layers.black && state.black) {
+    feats.push({ type: 'Feature', properties: { color: LINE_COLORS.black, w: 2, dash: true },
+      geometry: { type: 'LineString', coordinates: [[r.lon, r.lat], [state.black.lon, state.black.lat]] } });
+  }
+  map.getSource('lines').setData({ type: 'FeatureCollection', features: feats });
+  if (state.black) {
+    if (state.layers.black) blackMk.addTo(map); else blackMk.remove();
+  }
+}
+
+// ---------- Computation ----------
+function compute() {
+  const obs = astro.observer(state.red.lat, state.red.lon, state.hRed.ground + state.hRed.offset);
+  const d = state.date, ds = dayStart();
+  const c = {
+    obs, ds,
+    sun: astro.bodyPos('Sun', d, obs),
+    moon: astro.bodyPos('Moon', d, obs),
+    gc: astro.gcPos(d, obs),
+    sunRS: astro.riseSet('Sun', obs, ds),
+    moonRS: astro.riseSet('Moon', obs, ds),
+    sunT: astro.sunTimes(obs, ds),
+    moonI: astro.moonInfo(d),
+  };
+  c.arch = astro.milkyWayArchTop(d, obs);
+  c.gcWins = astro.gcWindows(obs, ds);
+  c.quarters = astro.nextQuarters(ds, 4);
+  cache = c;
+}
+
+// ---------- Panels ----------
+function moonSvg(angle, size = 44) {
+  // Phase angle: 0 new, 180 full. Draw lit part with an ellipse terminator.
+  const r = size / 2 - 2, cx = size / 2, cy = size / 2;
+  const k = Math.cos(angle * Math.PI / 180); // 1 new .. -1 full
+  const waxing = angle < 180;
+  const rx = Math.abs(k) * r;
+  const sweepOuter = waxing ? 1 : 0;
+  const sweepInner = k > 0 ? (waxing ? 0 : 1) : (waxing ? 1 : 0);
+  const d = `M${cx},${cy - r} A${r},${r} 0 0 ${sweepOuter} ${cx},${cy + r} A${rx},${r} 0 0 ${sweepInner} ${cx},${cy - r}Z`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="#262c36"/><path d="${d}" fill="#e9eef5"/></svg>`;
+}
+
+function card(title, color, body) {
+  return `<section class="card"><h3><span class="sw" style="background:${color}"></span>${title}</h3>${body}</section>`;
+}
+
+function renderPanels() {
+  const c = cache; if (!c.sun) return;
+  const t = c.sunT;
+  const light = astro.lightLabel(c.sun.alt);
+  const html = [];
+
+  html.push(card('Sun and Moon now', 'var(--sun)', `
+    <div class="two">
+      <div><div class="sub">Sun</div><div class="big">${fmtAlt(c.sun.alt)}</div><div class="sub">az ${fmtAz(c.sun.az)}</div></div>
+      <div><div class="sub">Moon</div><div class="big">${fmtAlt(c.moon.alt)}</div><div class="sub">az ${fmtAz(c.moon.az)}</div></div>
+    </div>
+    <div class="row moonrow">${moonSvg(c.moonI.angle)}
+      <div><div>${c.moonI.name}</div><div class="sub">${(c.moonI.illum * 100).toFixed(0)}% lit · ${c.moonI.diamDeg.toFixed(3)}° wide</div></div>
+      <span class="grow"></span><span class="light">${light}</span></div>`));
+
+  html.push(card('Rise and set', 'var(--sunrise)', `
+    <dl class="kv">
+      <dt>Sunrise</dt><dd>${fmtTA(c.sunRS.rise, c.sunRS.riseAz)}</dd>
+      <dt>Sunset</dt><dd>${fmtTA(c.sunRS.set, c.sunRS.setAz)}</dd>
+      <dt>Moonrise</dt><dd>${fmtTA(c.moonRS.rise, c.moonRS.riseAz)}</dd>
+      <dt>Moonset</dt><dd>${fmtTA(c.moonRS.set, c.moonRS.setAz)}</dd>
+    </dl>`));
+
+  const span = (a, b) => `${fmtT(a)}–${fmtT(b)}`;
+  html.push(card('Twilight, golden and blue hour', 'var(--moonset)', `
+    <dl class="kv">
+      <dt>Astronomical dawn</dt><dd>${fmtT(t.astroDawn)}</dd>
+      <dt>Nautical dawn</dt><dd>${fmtT(t.nautDawn)}</dd>
+      <dt>Blue hour</dt><dd>${span(t.civilDawn, t.blueAmEnd)}</dd>
+      <dt>Golden hour</dt><dd>${span(t.blueAmEnd, t.goldenAmEnd)}</dd>
+      <dt>Golden hour</dt><dd>${span(t.goldenPmStart, t.bluePmStart)}</dd>
+      <dt>Blue hour</dt><dd>${span(t.bluePmStart, t.civilDusk)}</dd>
+      <dt>Nautical dusk</dt><dd>${fmtT(t.nautDusk)}</dd>
+      <dt>Astronomical dusk</dt><dd>${fmtT(t.astroDusk)}</dd>
+    </dl>
+    <div class="sub" style="margin-top:6px">Golden: Sun +6° to −4°. Blue: −4° to −6°.</div>`));
+
+  const wins = c.gcWins.length ? c.gcWins.map((w) => `
+      <div class="win"><b>${fmtT(w.start)}–${fmtT(w.end)}</b>
+      <div class="sub">from ${fmtAz(w.startAz)} to ${fmtAz(w.endAz)} · max ${w.maxAlt.toFixed(0)}°
+      ${w.moonUp ? '<span class="warn">· Moon up part of the time</span>' : '· no Moon'}</div></div>`).join('')
+    : '<div class="sub">Core not above the horizon in astronomical darkness tonight.</div>';
+  const nextNew = c.quarters.find((q) => q.name === 'New Moon');
+  html.push(card('Milky Way core tonight', 'var(--mw)', `
+    ${wins}
+    <dl class="kv" style="margin-top:6px">
+      <dt>Core now</dt><dd>${fmtAlt(c.gc.alt)} · ${fmtAz(c.gc.az)}</dd>
+      <dt>Arch top now</dt><dd>${fmtAlt(c.arch.alt)} · ${fmtAz(c.arch.az)}</dd>
+      <dt>Moonlight</dt><dd>${(c.moonI.illum * 100).toFixed(0)}% lit${c.moon.alt > 0 ? ', up' : ', down'}</dd>
+      ${nextNew ? `<dt>Next new Moon</dt><dd>${DateTime.fromJSDate(nextNew.date, { zone: state.zone }).toFormat('d LLL')}</dd>` : ''}
+    </dl>`));
+
+  if (state.black) {
+    const d = geo.distance(state.red, state.black);
+    const az = geo.bearing(state.red, state.black);
+    const h1 = state.hRed.ground + state.hRed.offset;
+    const h2 = state.hBlack.ground + state.hBlack.offset;
+    const ang = geo.elevationAngle(h1, h2, d);
+    const moonW = d * Math.tan(c.moonI.diamDeg * Math.PI / 180);
+    const sunW = d * Math.tan(astro.SUN_DIAM_DEG * Math.PI / 180);
+    html.push(card('Camera → subject', '#fff', `
+      <dl class="kv">
+        <dt>Distance</dt><dd>${geo.fmtDist(d)}</dd>
+        <dt>Azimuth</dt><dd>${fmtAz(az)}</dd>
+        <dt>Subject top at</dt><dd>${ang.toFixed(2)}° altitude</dd>
+        <dt>Moon width there</dt><dd>${geo.fmtDist(moonW)}</dd>
+        <dt>Sun width there</dt><dd>${geo.fmtDist(sunW)}</dd>
+      </dl>
+      <label>Camera ground elevation (m) <input type="number" id="hRedG" value="${state.hRed.ground}" inputmode="decimal"></label>
+      <label>Camera height above ground (m) <input type="number" id="hRedO" value="${state.hRed.offset}" inputmode="decimal"></label>
+      <label>Subject ground elevation (m) <input type="number" id="hBlackG" value="${state.hBlack.ground}" inputmode="decimal"></label>
+      <label>Subject height (m) <input type="number" id="hBlackO" value="${state.hBlack.offset}" inputmode="decimal"></label>
+      <div class="row"><button id="alignBtn" class="primary">Find Moon/Sun over subject</button><button id="clearBlack">Remove</button></div>`));
+  } else {
+    html.push(card('Camera → subject', '#fff', `<div class="sub">Switch “Tap places” to Subject and tap the map to place the Black Pin. You'll get distance, direction, the angle to the subject's top, and a search for when the Sun or Moon lines up with it.</div>`));
+  }
+
+  const sh = astro.shadow(state.shadowH, c.sun);
+  html.push(card('Shadow length', '#888', `
+    <label>Object height (m) <input type="number" id="shH" value="${state.shadowH}" inputmode="decimal"></label>
+    ${sh ? `<div class="big">${geo.fmtDist(sh.length)}</div><div class="sub">pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon.</div>'}`));
+
+  html.push(card('Moon phases ahead', 'var(--moon)', `<dl class="kv">${c.quarters.map((q) =>
+    `<dt>${q.name}</dt><dd>${DateTime.fromJSDate(q.date, { zone: state.zone }).toFormat('ccc d LLL, HH:mm')}</dd>`).join('')}</dl>`));
+
+  $('panels').innerHTML = html.join('');
+  bindPanelInputs();
+}
+
+function bindPanelInputs() {
+  const num = (id, fn) => { const e = $(id); if (e) e.addEventListener('change', () => { const v = parseFloat(e.value); if (Number.isFinite(v)) { fn(v); persist(); refresh(); } }); };
+  num('hRedG', (v) => (state.hRed.ground = v));
+  num('hRedO', (v) => (state.hRed.offset = v));
+  num('hBlackG', (v) => (state.hBlack.ground = v));
+  num('hBlackO', (v) => (state.hBlack.offset = v));
+  num('shH', (v) => (state.shadowH = v));
+  const al = $('alignBtn'); if (al) al.onclick = () => { openFind(); useBlackForFind(); };
+  const cb = $('clearBlack'); if (cb) cb.onclick = () => { state.black = null; blackMk.remove(); refresh(); };
+}
+
+// ---------- Time bar ----------
+function syncTimeInputs() {
+  const dt = DateTime.fromJSDate(state.date, { zone: state.zone });
+  $('dateIn').value = dt.toFormat('yyyy-MM-dd');
+  $('timeIn').value = dt.toFormat('HH:mm');
+  $('zone').textContent = `${state.zone} (UTC${dt.toFormat('ZZ')})`;
+}
+
+function setDate(d) {
+  state.date = d;
+  syncTimeInputs();
+  refresh();
+}
+
+let dayCurve = null, dayCurveKey = '';
+function buildCurve() {
+  const ds = dayStart();
+  const key = ds.getTime() + ',' + state.red.lat.toFixed(3) + ',' + state.red.lon.toFixed(3);
+  if (key === dayCurveKey) return;
+  const de = DateTime.fromJSDate(ds, { zone: state.zone }).plus({ days: 1 }).toJSDate();
+  const obs = cache.obs;
+  dayCurve = { ds, de, pts: astro.sample(ds, de, 10, (d) => ({ s: astro.bodyPos('Sun', d, obs).alt, m: astro.bodyPos('Moon', d, obs).alt })) };
+  dayCurveKey = key;
+}
+
+function skyColor(alt) {
+  if (alt >= 6) return '#3f86c4';
+  if (alt >= -4) return '#c9772d';
+  if (alt >= -6) return '#2b55a0';
+  if (alt >= -12) return '#1d2f5a';
+  if (alt >= -18) return '#141d38';
+  return '#0a0e1a';
+}
+
+function drawChart() {
+  const cv = $('chart');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  buildCurve();
+  const { ds, de, pts } = dayCurve;
+  const span = de - ds;
+  const X = (t) => (t - ds) / span * W;
+  const Y = (alt) => H / 2 - alt / 90 * (H / 2 - 6);
+  // background bands
+  for (let i = 0; i < pts.length - 1; i++) {
+    g.fillStyle = skyColor(pts[i].s);
+    g.fillRect(X(pts[i].t), 0, X(pts[i + 1].t) - X(pts[i].t) + 1, H);
+  }
+  // horizon and 45°
+  g.strokeStyle = '#ffffff55'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(W, Y(0)); g.stroke();
+  g.setLineDash([3, 4]); g.strokeStyle = '#ffffff25';
+  g.beginPath(); g.moveTo(0, Y(45)); g.lineTo(W, Y(45)); g.stroke(); g.setLineDash([]);
+  // hours
+  g.fillStyle = '#ffffffaa'; g.font = '11px system-ui';
+  for (let h = 0; h <= 24; h += 3) {
+    const t = DateTime.fromJSDate(ds, { zone: state.zone }).plus({ hours: h }).toJSDate();
+    const x = X(t);
+    g.fillRect(x, H - 5, 1, 5);
+    if (h > 0 && h < 24) g.fillText(String(h).padStart(2, '0'), x + 2, H - 7);
+  }
+  const curve = (key, color, w) => {
+    g.strokeStyle = color; g.lineWidth = w; g.beginPath();
+    pts.forEach((p, i) => { const x = X(p.t), y = Y(p[key]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  };
+  curve('m', '#9fd3ff', 2);
+  curve('s', '#ffb347', 2.5);
+  // cursor
+  const cx = X(state.date);
+  g.fillStyle = '#fff'; g.fillRect(cx - 1, 0, 2, H);
+  const dot = (alt, color) => { g.fillStyle = color; g.beginPath(); g.arc(cx, Y(alt), 5, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1; g.stroke(); };
+  dot(cache.moon.alt, '#9fd3ff'); dot(cache.sun.alt, '#ffb347');
+  g.fillStyle = '#fff'; g.font = '600 12px system-ui';
+  g.fillText(fmtT(state.date), Math.min(cx + 6, W - 40), 14);
+}
+
+function initChart() {
+  const cv = $('chart');
+  let dragging = false;
+  const setFromX = (clientX) => {
+    const r = cv.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    const t = dayCurve.ds.getTime() + f * (dayCurve.de - dayCurve.ds);
+    state.date = new Date(Math.round(t / 60000) * 60000);
+    syncTimeInputs();
+    refresh(true);
+  };
+  cv.addEventListener('pointerdown', (e) => { dragging = true; cv.setPointerCapture(e.pointerId); setFromX(e.clientX); });
+  cv.addEventListener('pointermove', (e) => { if (dragging) setFromX(e.clientX); });
+  cv.addEventListener('pointerup', () => { dragging = false; refresh(); persist(); });
+  new ResizeObserver(() => drawChart()).observe(cv);
+}
+
+function renderEvents() {
+  const c = cache, t = c.sunT;
+  const ev = [
+    ['Sunrise', c.sunRS.rise, 'var(--sunrise)'], ['Golden AM', t.blueAmEnd, 'var(--sun)'],
+    ['Golden PM', t.goldenPmStart, 'var(--sun)'], ['Sunset', c.sunRS.set, 'var(--sunset)'],
+    ['Blue PM', t.bluePmStart, 'var(--moonset)'], ['Astro dark', t.astroDusk, '#5a6a9a'],
+    ['Moonrise', c.moonRS.rise, 'var(--moonrise)'], ['Moonset', c.moonRS.set, 'var(--moonset)'],
+  ].concat(c.gcWins.length ? [['Core visible', c.gcWins[0].start, 'var(--mw)']] : [])
+    .filter((e) => e[1]).sort((a, b) => a[1] - b[1]);
+  $('events').innerHTML = ev.map((e, i) =>
+    `<button data-i="${i}"><i class="pin" style="background:${e[2]}"></i>${e[0]} <b>${fmtT(e[1])}</b></button>`).join('');
+  $('events').querySelectorAll('button').forEach((b) => (b.onclick = () => setDate(ev[+b.dataset.i][1])));
+}
+
+// ---------- Refresh ----------
+let raf = 0;
+function refresh(fast) {
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(() => {
+    compute();
+    drawLines();
+    drawChart();
+    if (!fast) { renderPanels(); renderEvents(); persist(); }
+    else renderPanelsThrottled();
+  });
+}
+let panelT = 0;
+function renderPanelsThrottled() {
+  const now = performance.now();
+  if (now - panelT > 120) { panelT = now; renderPanels(); }
+}
+
+function persist() {
+  store.set('state', { red: state.red, black: state.black, base: state.base, labels: state.labels, layers: state.layers,
+    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH });
+  history.replaceState(null, '', shareUrl());
+}
+
+// ---------- Search ----------
+function initSearch() {
+  const q = $('q'), list = $('results');
+  let ctl;
+  $('searchForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const s = q.value.trim(); if (!s) return;
+    const p = geo.parseCoords(s);
+    if (p) { list.hidden = true; setRed(p, true); return; }
+    ctl?.abort(); ctl = new AbortController();
+    list.hidden = false; list.innerHTML = '<li>Searching…</li>';
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(s)}`,
+        { signal: ctl.signal, headers: { 'Accept-Language': navigator.language || 'en' } });
+      const js = await r.json();
+      if (!js.length) { list.innerHTML = '<li>No places found.</li>'; return; }
+      list.innerHTML = js.map((x, i) => `<li tabindex="0" data-i="${i}">${esc(x.display_name)}</li>`).join('');
+      list.querySelectorAll('li').forEach((li) => {
+        const go = () => { const x = js[+li.dataset.i]; list.hidden = true; q.value = x.name || x.display_name; setRed({ lat: +x.lat, lon: +x.lon }, true); };
+        li.onclick = go; li.onkeydown = (ev) => { if (ev.key === 'Enter') go(); };
+      });
+    } catch (err) {
+      if (err.name !== 'AbortError') list.innerHTML = '<li>Search is unavailable right now. You can paste coordinates instead.</li>';
+    }
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.search')) list.hidden = true; });
+}
+
+// ---------- Find ----------
+let cancelFind = null, findRes = [];
+function openFind() {
+  const dt = DateTime.fromJSDate(state.date, { zone: state.zone });
+  if (!$('fFrom').value) $('fFrom').value = dt.toFormat('yyyy-MM-dd');
+  $('dlgFind').showModal();
+}
+function useBlackForFind() {
+  if (!state.black) { toast('Place the Black Pin (subject) first.'); return; }
+  const d = geo.distance(state.red, state.black);
+  $('fAz').value = geo.bearing(state.red, state.black).toFixed(1);
+  const ang = geo.elevationAngle(state.hRed.ground + state.hRed.offset, state.hBlack.ground + state.hBlack.offset, d);
+  $('fAlt').value = Math.max(ang, 0).toFixed(2);
+}
+function initFind() {
+  $('btnFind').onclick = openFind;
+  $('fUseBlack').onclick = useBlackForFind;
+  $('fUseNow').onclick = () => {
+    const p = $('fBody').value === 'Sun' ? cache.sun : cache.moon;
+    $('fAz').value = p.az.toFixed(1); $('fAlt').value = p.alt.toFixed(2);
+  };
+  $('fGo').onclick = () => {
+    const az = parseFloat($('fAz').value);
+    if (!Number.isFinite(az)) { toast('Enter an azimuth.'); return; }
+    const altV = $('fAlt').value.trim();
+    const from = DateTime.fromISO($('fFrom').value, { zone: state.zone }).toJSDate();
+    const months = Math.min(60, Math.max(1, parseInt($('fMonths').value) || 12));
+    const to = DateTime.fromJSDate(from).plus({ months }).toJSDate();
+    const body = $('fBody').value, lightF = $('fLight').value;
+    cancelFind?.();
+    $('fProg').hidden = false; $('fProg').value = 0; $('fOut').innerHTML = '';
+    cancelFind = astro.find({
+      body, obs: cache.obs, from, to, az,
+      azTol: Math.max(0.1, parseFloat($('fAzTol').value) || 2),
+      alt: altV === '' ? null : parseFloat(altV),
+      altTol: Math.max(0.05, parseFloat($('fAltTol').value) || 1),
+      onProgress: (f) => ($('fProg').value = f),
+      onDone: (res) => {
+        $('fProg').hidden = true;
+        findRes = res.filter((r) => lightF === 'any' || (lightF === 'night' ? r.sun < -4 : r.sun >= -4));
+        if (!findRes.length) { $('fOut').innerHTML = '<p class="hint">No matches. Widen the tolerance or search more months.</p>'; return; }
+        $('fOut').innerHTML = `<table><thead><tr><th>Date and time</th><th>Az</th><th>Alt</th><th>Light</th>${body === 'Moon' ? '<th>Lit</th>' : ''}</tr></thead><tbody>${
+          findRes.map((r, i) => `<tr data-i="${i}"><td>${fmtDT(r.t)}</td><td>${r.az.toFixed(1)}°</td><td>${r.alt.toFixed(1)}°</td><td>${astro.lightLabel(r.sun)}</td>${r.illum != null ? `<td>${(r.illum * 100).toFixed(0)}%</td>` : ''}</tr>`).join('')
+        }</tbody></table><p class="hint">${findRes.length} matches. Tap one to load it.</p>`;
+        $('fOut').querySelectorAll('tr[data-i]').forEach((tr) => (tr.onclick = () => { setDate(findRes[+tr.dataset.i].t); $('dlgFind').close(); }));
+      },
+    });
+  };
+  $('dlgFind').addEventListener('close', () => { cancelFind?.(); $('fProg').hidden = true; });
+}
+
+// ---------- Plans ----------
+function renderPlans() {
+  const plans = store.get('plans', []);
+  $('planList').innerHTML = plans.length ? plans.map((p, i) => `<li><div class="grow" data-i="${i}" tabindex="0">${esc(p.name)}
+    <small>${esc(DateTime.fromMillis(p.t, { zone: p.zone || 'UTC' }).toFormat('d LLL yyyy, HH:mm'))} · ${p.red.lat.toFixed(4)}, ${p.red.lon.toFixed(4)}</small></div>
+    <button data-del="${i}" aria-label="Delete plan">Delete</button></li>`).join('') : '<li class="hint">No saved plans yet.</li>';
+  $('planList').querySelectorAll('[data-i]').forEach((el) => (el.onclick = () => {
+    const p = store.get('plans', [])[+el.dataset.i];
+    state.black = p.black || null;
+    if (state.black) blackMk.setLngLat([state.black.lon, state.black.lat]).addTo(map); else blackMk.remove();
+    if (p.hRed) state.hRed = p.hRed; if (p.hBlack) state.hBlack = p.hBlack;
+    state.date = new Date(p.t);
+    setRed(p.red, true);
+    syncTimeInputs();
+    $('dlgPlans').close();
+  }));
+  $('planList').querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
+    const plans = store.get('plans', []); plans.splice(+b.dataset.del, 1); store.set('plans', plans); renderPlans();
+  }));
+}
+function initPlans() {
+  $('btnPlans').onclick = () => { renderPlans(); $('dlgPlans').showModal(); };
+  $('planSave').onclick = () => {
+    const name = $('planName').value.trim() || fmtDT(state.date);
+    const plans = store.get('plans', []);
+    plans.unshift({ name, t: state.date.getTime(), zone: state.zone, red: state.red, black: state.black, hRed: state.hRed, hBlack: state.hBlack });
+    store.set('plans', plans); $('planName').value = ''; renderPlans(); toast('Plan saved');
+  };
+}
+
+// ---------- Init ----------
+function init() {
+  const saved = store.get('state', null);
+  if (saved) Object.assign(state, saved);
+  readHash();
+  state.zone = tzlookup(state.red.lat, state.red.lon);
+
+  initMap();
+  syncTimeInputs();
+  compute();
+  initChart();
+  initSearch();
+  initFind();
+  initPlans();
+
+  $('tapRed').onclick = () => setTap('red');
+  $('tapBlack').onclick = () => setTap('black');
+  function setTap(t) {
+    state.tap = t;
+    $('tapRed').classList.toggle('on', t === 'red'); $('tapRed').setAttribute('aria-pressed', t === 'red');
+    $('tapBlack').classList.toggle('on', t === 'black'); $('tapBlack').setAttribute('aria-pressed', t === 'black');
+  }
+
+  $('dateIn').onchange = $('timeIn').onchange = () => {
+    const dt = DateTime.fromISO(`${$('dateIn').value}T${$('timeIn').value || '12:00'}`, { zone: state.zone });
+    if (dt.isValid) setDate(dt.toJSDate());
+  };
+  $('dayPrev').onclick = () => setDate(DateTime.fromJSDate(state.date, { zone: state.zone }).minus({ days: 1 }).toJSDate());
+  $('dayNext').onclick = () => setDate(DateTime.fromJSDate(state.date, { zone: state.zone }).plus({ days: 1 }).toJSDate());
+  $('btnNow').onclick = () => setDate(new Date());
+
+  $('btnGps').onclick = () => {
+    if (!navigator.geolocation) { toast('Location is not available in this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setRed({ lat: p.coords.latitude, lon: p.coords.longitude }, true); if (p.coords.altitude != null) { state.hRed.ground = Math.round(p.coords.altitude); } },
+      () => toast('Could not get your location.'), { enableHighAccuracy: true, timeout: 10000 });
+  };
+  $('btnShare').onclick = async () => {
+    const url = shareUrl();
+    try { await navigator.clipboard.writeText(url); toast('Link copied'); }
+    catch { prompt('Copy this link', url); }
+  };
+
+  // Layers dialog
+  $('btnLayers').onclick = () => $('dlgLayers').showModal();
+  document.querySelectorAll('input[name=base]').forEach((r) => { r.checked = r.value === state.base; r.onchange = () => setBase(r.value); });
+  $('lyLabels').checked = state.labels;
+  $('lyLabels').onchange = () => { state.labels = $('lyLabels').checked; syncLabels(); persist(); };
+  $('mapType').onclick = () => setBase(state.base === 'sat' ? 'osm' : 'sat');
+  syncLabels();
+  [['lySun', 'sun'], ['lyMoon', 'moon'], ['lyMw', 'mw'], ['lyBlack', 'black']].forEach(([id, k]) => {
+    $(id).checked = state.layers[k];
+    $(id).onchange = () => { state.layers[k] = $(id).checked; drawLines(); persist(); };
+  });
+
+  window.addEventListener('hashchange', () => { if (readHash()) { setRed(state.red, true); syncTimeInputs(); } });
+  refresh();
+}
+
+init();

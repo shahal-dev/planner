@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Photo planner</title>
+<meta name="description" content="Free photo planner: Sun, Moon and Milky Way positions on a map for any place and time.">
+<meta name="theme-color" content="#101318">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%227%22 fill=%22%23ff9b2f%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span>Photo planner</div>
+  <form id="searchForm" class="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search a place or paste lat, lon" aria-label="Search a place or coordinates">
+    <ul id="results" class="results" hidden></ul>
+  </form>
+  <nav class="tools">
+    <button id="btnGps" title="Put Red Pin at my location" aria-label="My location">◎</button>
+    <button id="btnFind" title="Find a date when the Sun or Moon is at a position">Find</button>
+    <button id="btnLayers" title="Map type and layers">Layers</button>
+    <button id="btnPlans" title="Save and load plans">Plans</button>
+    <button id="btnShare" title="Copy a link to this plan">Share</button>
+  </nav>
+</header>
+
+<main class="stage">
+  <div id="map" class="map"></div>
+  <div class="tapmode" role="group" aria-label="Map tap places">
+    <span>Tap places</span>
+    <button id="tapRed" class="on" aria-pressed="true"><i class="pin red"></i>Camera</button>
+    <button id="tapBlack" aria-pressed="false"><i class="pin black"></i>Subject</button>
+  </div>
+  <button id="mapType" class="maptype" title="Switch between satellite and map">Map</button>
+  <aside id="panels" class="panels" aria-label="Planner panels"></aside>
+</main>
+
+<footer class="timebar">
+  <div class="timectl">
+    <button id="dayPrev" aria-label="Previous day">‹</button>
+    <input id="dateIn" type="date" aria-label="Date">
+    <input id="timeIn" type="time" aria-label="Time" step="60">
+    <button id="dayNext" aria-label="Next day">›</button>
+    <button id="btnNow">Now</button>
+    <span id="zone" class="zone"></span>
+  </div>
+  <div class="events" id="events"></div>
+  <canvas id="chart" aria-label="Sun and Moon altitude through the day; drag to change time"></canvas>
+</footer>
+
+<!-- Dialogs -->
+<dialog id="dlgLayers" class="dlg">
+  <form method="dialog">
+    <h2>Map and layers</h2>
+    <fieldset><legend>Base map</legend>
+      <label><input type="radio" name="base" value="sat" checked> Satellite (Esri)</label>
+      <label><input type="radio" name="base" value="osm"> Streets (OpenStreetMap)</label>
+      <label><input type="radio" name="base" value="topo"> Terrain (OpenTopoMap)</label>
+      <label><input type="checkbox" id="lyLabels" checked> Roads and place names on satellite</label>
+    </fieldset>
+    <fieldset><legend>Lines from the Red Pin</legend>
+      <label><input type="checkbox" id="lySun" checked> Sun: now, sunrise, sunset</label>
+      <label><input type="checkbox" id="lyMoon" checked> Moon: now, moonrise, moonset</label>
+      <label><input type="checkbox" id="lyMw" checked> Milky Way core (when above horizon)</label>
+      <label><input type="checkbox" id="lyBlack" checked> Subject (Black Pin)</label>
+    </fieldset>
+    <div class="row end"><button value="close" class="primary">Done</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgFind" class="dlg wide">
+  <form id="findForm" method="dialog">
+    <h2>Find when the Sun or Moon is there</h2>
+    <p class="hint">Set the direction (and height) you want, as seen from the Red Pin. “Use subject” aims at the Black Pin.</p>
+    <div class="grid2">
+      <label>Body <select id="fBody"><option>Moon</option><option>Sun</option></select></label>
+      <label>Search from <input id="fFrom" type="date"></label>
+      <label>Azimuth ° <input id="fAz" type="number" step="0.1" min="0" max="360" inputmode="decimal"></label>
+      <label>± ° <input id="fAzTol" type="number" step="0.1" value="2" inputmode="decimal"></label>
+      <label>Altitude ° (blank = any) <input id="fAlt" type="number" step="0.1" min="-2" max="90" inputmode="decimal"></label>
+      <label>± ° <input id="fAltTol" type="number" step="0.1" value="1" inputmode="decimal"></label>
+      <label>Months to search <input id="fMonths" type="number" value="12" min="1" max="60"></label>
+      <label>Light <select id="fLight"><option value="any">Any</option><option value="night">Night or twilight</option><option value="day">Daylight or golden</option></select></label>
+    </div>
+    <div class="row">
+      <button type="button" id="fUseBlack">Use subject</button>
+      <button type="button" id="fUseNow">Use current position</button>
+      <span class="grow"></span>
+      <button type="button" id="fGo" class="primary">Search</button>
+    </div>
+    <progress id="fProg" value="0" max="1" hidden></progress>
+    <div id="fOut" class="findout"></div>
+    <div class="row end"><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgPlans" class="dlg">
+  <form method="dialog">
+    <h2>Plans</h2>
+    <div class="row"><input id="planName" placeholder="Name this plan"><button type="button" id="planSave" class="primary">Save</button></div>
+    <ul id="planList" class="planlist"></ul>
+    <p class="hint">Plans are saved in this browser only. Use Share to send one.</p>
+    <div class="row end"><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/astronomy.browser.min.js"></script>
+<script src="vendor/luxon.min.js"></script>
+<script src="vendor/tz-lookup.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

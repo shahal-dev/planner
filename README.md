@@ -1,0 +1,66 @@
+# Photo planner (working name)
+
+A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map for any place and time. Version 0.1 covers the core of the PhotoPills Planner.
+
+## What works in v0.1
+
+- **Map** with Streets (OpenStreetMap), Satellite (Esri) and Terrain (OpenTopoMap) base maps.
+- **Red Pin** (camera): drag it, tap the map, search a place, paste coordinates (decimal or DMS), or use GPS.
+- **Black Pin** (subject): distance, azimuth, the altitude angle to the subject's top (with Earth curvature and refraction), and how wide the Sun/Moon looks at that distance.
+- **Map lines** from the Red Pin: sunrise, sunset, current Sun; moonrise, moonset, current Moon; Milky Way core (dashed, when up); camera→subject.
+- **Time bar**: drag through the day over a Sun/Moon altitude graph coloured by light (night, twilights, blue, golden, day). Date/time inputs, ±1 day, Now, and one-tap jumps to sunrise, golden hour, sunset, moonrise and more.
+- **Panels**: Sun & Moon now (with phase), rise/set with azimuths, twilights + golden/blue hour, Milky Way core visibility tonight (with Moon interference), camera→subject, shadow length, next Moon phases.
+- **Find**: reverse search for when the Sun or Moon will be at an azimuth (and altitude) ± tolerance over 1–60 months, filtered by light. "Use subject" aims at the Black Pin.
+- **Plans**: save/load in the browser; **Share** copies a link containing the whole plan.
+- Times are shown in the location's own time zone, worked out offline from the coordinates.
+
+## Run it locally
+
+No build step. Serve the folder with any static web server:
+
+```bash
+cd photo-planner
+python3 -m http.server 8080
+# open http://localhost:8080
+```
+
+(Opening `index.html` directly from disk won't work, because browsers block ES modules on `file://`.)
+
+## Deploy (free)
+
+**Cloudflare Pages:** create a project, upload this folder (or connect a GitHub repo), no build command, output directory `/`.
+
+**Home laptop:** run any static server (nginx, Caddy, or `python3 -m http.server`) and publish it with Cloudflare Tunnel (`cloudflared tunnel --url http://localhost:8080`) or Tailscale Funnel (`tailscale funnel 8080`). Expose only this app, never your file shares.
+
+## Files
+
+```
+index.html          page layout and dialogs
+css/app.css         styles (dark theme, phone + desktop layouts)
+js/app.js           map, pins, panels, time bar, search, Find, plans
+js/astro.js         astronomy (Sun/Moon/Milky Way, rise/set, twilights, Find search)
+js/geo.js           distance, bearing, lines, elevation angle, coordinate parsing
+vendor/             bundled libraries (no CDN needed)
+```
+
+## Libraries and data
+
+| What | License |
+| --- | --- |
+| MapLibre GL JS 4.7.1 | BSD-3-Clause |
+| Astronomy Engine 2.1.19 (Don Cross) | MIT |
+| Luxon 3.7.2 | MIT |
+| tz-lookup 6.1.25 | CC0 |
+
+Base map tiles come from public servers with usage policies: OpenStreetMap's tile server is for light use only, and Esri/OpenTopoMap have their own terms. Before a public launch, switch to self-hosted vector tiles (Protomaps PMTiles or OpenFreeMap) and a satellite source whose terms allow it. Place search uses Nominatim (max 1 request/second, no bulk use).
+
+## Accuracy notes
+
+- Sun/Moon positions are topocentric and refracted; rise/set uses the upper limb at standard refraction.
+- Golden hour = Sun from +6° to −4°; blue hour = −4° to −6°.
+- Milky Way core = Sgr A* (RA 17h45m40s, Dec −29°00′28″), counted visible when above 0° in astronomical darkness.
+- Heights are typed in by hand for now; terrain elevation from a DEM comes in the next version.
+
+## Next up
+
+Terrain elevation (DEM) for pins and line-of-sight, Milky Way and meteor-shower layers, eclipses, field of view / depth of field, the light-pollution layer, and the 3D view.
