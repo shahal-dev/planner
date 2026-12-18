@@ -3,6 +3,7 @@ import { CAMERAS, LENSES, camLabel, lensLabel, fov, npf, rule500, hyperfocal } f
 import * as geo from './geo.js';
 import * as astro from './astro.js';
 import { horizonAt } from './terrain.js';
+import * as deepsky from './deepsky.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,12 +38,21 @@ export function aim() {
   let az = s.aimAz, alt = s.aimAlt;
   if (s.aim === 'sun') { az = c.sun.az; alt = c.sun.alt; }
   else if (s.aim === 'moon') { az = c.moon.az; alt = c.moon.alt; }
+  else if (s.aim === 'target') {
+    const o = target();
+    if (o) { const p = astro.fixedPos(o.ra / 15, o.dec, st.date, c.obs); az = p.az; alt = p.alt; }
+  }
   else if (s.aim === 'subject' && st.black) {
     const sub = subject();
     az = sub.az;
     alt = s.autoTilt ? (sub.base + sub.top) / 2 : s.aimAlt;
   }
   return { az, alt };
+}
+
+export function target() {
+  const i = ctx.state.target;
+  return i != null ? deepsky.get(i) : null;
 }
 
 export function subject() {
@@ -83,10 +93,11 @@ export function renderCard() {
       <button data-or="portrait" class="${s.orient === 'portrait' ? 'on' : ''}">Portrait</button>
     </div>
     <label>Point camera at <select id="gAim">
-      ${[['subject', 'Subject (Black Pin)'], ['moon', 'Moon'], ['sun', 'Sun'], ['manual', 'Direction I set']].map(([v, t]) => `<option value="${v}" ${s.aim === v ? 'selected' : ''}>${t}</option>`).join('')}
+      ${[['subject', 'Subject (Black Pin)'], ['moon', 'Moon'], ['sun', 'Sun'], ['target', 'Deep-sky target'], ['manual', 'Direction I set']].map(([v, t]) => `<option value="${v}" ${s.aim === v ? 'selected' : ''}>${t}</option>`).join('')}
     </select></label>
     <div id="gManual" ${s.aim === 'manual' ? '' : 'hidden'}><label>Azimuth ° <input id="gAz" type="number" step="0.5" value="${s.aimAz}" inputmode="decimal"></label></div>
-    <div id="gTiltRow" ${s.aim === 'sun' || s.aim === 'moon' ? 'hidden' : ''}>
+    ${s.aim === 'target' ? `<p class="sub">${target() ? esc(deepsky.title(target())) : 'Pick a target in Deep sky.'}</p>` : ''}
+    <div id="gTiltRow" ${['sun', 'moon', 'target'].includes(s.aim) ? 'hidden' : ''}>
       <label>Tilt ° (frame centre) <input id="gAlt" type="number" step="0.5" value="${s.aimAlt}" inputmode="decimal"></label>
       <label class="chk"><input type="checkbox" id="gAuto" ${s.autoTilt ? 'checked' : ''}> Auto-tilt to the subject</label>
     </div>
@@ -190,7 +201,7 @@ function bindCard() {
 function renderSummary() {
   const s = g(), o = optics(), c = ctx.cache, el = $('camSum');
   if (!el) return;
-  const aimTxt = { subject: 'the subject', moon: 'the Moon', sun: 'the Sun', manual: 'a set direction' }[s.aim];
+  const aimTxt = { subject: 'the subject', moon: 'the Moon', sun: 'the Sun', manual: 'a set direction', target: target() ? target().label : 'a deep-sky target' }[s.aim];
   const moonPct = c.moonI ? c.moonI.diamDeg / o.hfov * 100 : 0;
   el.innerHTML = `
     <h3><span class="sw" style="background:#ff3b3b"></span>Camera</h3>
@@ -295,7 +306,7 @@ function moonPath(angle, r) {
 export function drawViewfinder() {
   const box = $('vf'), cv = $('vfCanvas');
   const s = g();
-  const hidden = !s.viewfinder || (s.aim === 'subject' && !ctx.state.black);
+  const hidden = !s.viewfinder || (s.aim === 'subject' && !ctx.state.black) || (s.aim === 'target' && !target());
   box.hidden = hidden;
   if (hidden || !ctx.cache.sun) return;
   const o = optics();
@@ -353,6 +364,20 @@ export function drawViewfinder() {
     x.fillStyle = '#2a2f3a'; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill();
     x.fillStyle = '#eef1f6'; x.fill(moonPath(c.moonI.angle, r));
     x.restore();
+  }
+
+  // Deep-sky target outline at true size
+  const tg = s.aim === 'target' ? target() : null;
+  if (tg) {
+    const tp = astro.fixedPos(tg.ra / 15, tg.dec, ctx.state.date, c.obs);
+    const q = P(tp.az, tp.alt);
+    if (q) {
+      const rx = Math.max(3, (tg.maj || 2) / 120 * P.pxPerDeg), ry = Math.max(3, (tg.min || tg.maj || 2) / 120 * P.pxPerDeg);
+      x.strokeStyle = '#d9c2ff'; x.lineWidth = 1.5; x.setLineDash([4, 3]);
+      x.beginPath(); x.ellipse(q[0], q[1], rx, ry, 0, 0, 7); x.stroke(); x.setLineDash([]);
+      x.fillStyle = '#e6d6ff'; x.font = '600 11px system-ui'; x.textBaseline = 'middle';
+      x.fillText(tg.label, q[0] + rx + 4, q[1]);
+    }
   }
 
   // Planets

@@ -4,6 +4,7 @@ import * as cam from './camera.js';
 import * as terrain from './terrain.js';
 import * as night from './night.js';
 import * as eclipse from './eclipse.js';
+import * as skyui from './skyui.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -22,7 +23,7 @@ const state = {
   view3d: false,
   hRed: { ground: 0, offset: 1.6, auto: true },   // camera: ground elevation (m asl) + height above ground
   hBlack: { ground: 0, offset: 0, auto: true },   // subject: ground elevation + subject height
-  horizon: null, los: null, wx: null, wxErr: false,
+  horizon: null, los: null, wx: null, wxErr: false, target: null,
   shadowH: 10,
 };
 
@@ -459,6 +460,7 @@ function renderPanels() {
     <label>Object height (m) <input type="number" id="shH" value="${state.shadowH}" inputmode="decimal"></label>
     ${sh ? `<div class="big">${geo.fmtDist(sh.length)}</div><div class="sub">pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon.</div>'}`));
 
+  html.push(skyui.card(c));
   html.push(weatherCard(c));
   html.push(eclipseCard(c));
   html.push(showerCard(c));
@@ -646,6 +648,7 @@ function bindPanelInputs() {
     state.date = new Date(t); setRed({ lat: la, lon: lo }, true); syncTimeInputs();
     map.flyTo({ center: [lo, la], zoom: 6 });
   }));
+  const os = $('dyn').querySelector('[data-open-sky]'); if (os) os.onclick = () => skyui.open();
   const al = $('alignBtn'); if (al) al.onclick = () => { openFind(); useBlackForFind(); };
   const cb = $('clearBlack'); if (cb) cb.onclick = () => { state.black = null; blackMk.remove(); refresh(); };
 }
@@ -795,7 +798,7 @@ function renderPanelsThrottled() {
 
 function persist() {
   store.set('state', { red: state.red, black: state.black, base: state.base, labels: state.labels, layers: state.layers,
-    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH, gear: state.gear, view3d: state.view3d });
+    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH, gear: state.gear, view3d: state.view3d, target: state.target });
   history.replaceState(null, '', shareUrl());
 }
 
@@ -919,6 +922,7 @@ function init() {
   syncTimeInputs();
   compute();
   cam.init({ state, get cache() { return cache; }, map, store, persist, toast, lineLength });
+  skyui.init({ state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, optics: cam.optics });
   initChart();
   initSearch();
   initFind();

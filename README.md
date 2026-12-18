@@ -16,6 +16,7 @@ A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map 
 - **Planets**: altitude, direction, magnitude and constellation for Mercury–Neptune; bright planets also appear in the viewfinder.
 - **Light pollution**: NASA VIIRS Black Marble night-lights overlay, plus a button that opens lightpollutionmap.app at the Red Pin for modelled SQM/Bortle.
 - **Eclipses**: next solar eclipses seen from the camera pin (contact times, % of the Sun covered, Sun altitude), next lunar eclipses with phase times and Moon altitude, and the next total/annular eclipses worldwide with a button to move the camera to the point of greatest eclipse. Every time is a button that sets the time bar.
+- **Deep sky**: 689 targets (all Messier objects plus NGC/IC objects brighter than mag 10.5, from OpenNGC). Tonight's darkness window, ranked list (hours above your minimum altitude, brightness, Moon distance), search and filters, altitude chart with the Moon, and “Point camera here” to frame the target at true size in the viewfinder.
 - **Time bar**: drag through the day over a Sun/Moon altitude graph coloured by light (night, twilights, blue, golden, day). Date/time inputs, ±1 day, Now, and one-tap jumps to sunrise, golden hour, sunset, moonrise and more.
 - **Panels**: Sun & Moon now (with phase), rise/set with azimuths, twilights + golden/blue hour, Milky Way core visibility tonight (with Moon interference), camera→subject, shadow length, next Moon phases.
 - **Camera and lens**: about 65 camera bodies and 95 lenses (plus your own), focal-length slider, aperture, landscape/portrait, and presets. It shows field of view, equivalent focal length, frame width at the subject, how much of the frame the Moon fills, the NPF and 500-rule exposure limits for sharp stars, and hyperfocal distance.
@@ -67,6 +68,13 @@ vendor/             bundled libraries (no CDN needed)
 | tz-lookup 6.1.25 | CC0 |
 
 Base map tiles come from public servers with usage policies: OpenStreetMap's tile server is for light use only, and Esri/OpenTopoMap have their own terms. Before a public launch, switch to self-hosted vector tiles (Protomaps PMTiles or OpenFreeMap) and a satellite source whose terms allow it. Place search uses Nominatim (max 1 request/second, no bulk use).
+
+## Data credits
+
+- Deep-sky catalogue: [OpenNGC](https://github.com/mattiaverga/OpenNGC) by Mattia Verga, CC BY-SA 4.0 (`data/dso.json` is a filtered extract).
+- Terrain: AWS Terrain Tiles (Mapzen), various open sources.
+- Weather: Open-Meteo (CC BY 4.0).
+- Night lights: NASA Black Marble via GIBS.
 
 ## Accuracy notes
 
