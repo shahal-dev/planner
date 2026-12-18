@@ -16,7 +16,8 @@ const state = {
   tap: 'red',
   base: 'sat',
   labels: true,
-  layers: { sun: true, moon: true, mw: true, black: true },
+  layers: { sun: true, moon: true, mw: true, black: true, paths: true, shadow: false },
+  view3d: false,
   hRed: { ground: 0, offset: 1.6, auto: true },   // camera: ground elevation (m asl) + height above ground
   hBlack: { ground: 0, offset: 0, auto: true },   // subject: ground elevation + subject height
   horizon: null, los: null,
@@ -110,6 +111,9 @@ function initMap() {
         roads: { type: 'raster', tileSize: 256, ...ROADS },
         labels: { type: 'raster', tileSize: 256, ...LABELS },
         lines: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+        dots: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+        dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+          tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], attribution: 'Terrain: AWS Terrain Tiles (Mapzen)' },
       },
       layers: [
         { id: 'base', type: 'raster', source: 'base' },
@@ -123,6 +127,8 @@ function initMap() {
         { id: 'lines-dash', type: 'line', source: 'lines',
           paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2] },
           filter: ['==', ['get', 'dash'], true] },
+        { id: 'dots', type: 'circle', source: 'dots',
+          paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1, 'circle-opacity': 0.95 } },
       ],
     },
     center: [state.red.lon, state.red.lat],
@@ -154,6 +160,20 @@ function initMap() {
 }
 
 function labelsOn() { return state.base === 'sat' && state.labels; }
+function set3d(on) {
+  state.view3d = on;
+  $('btn3d').classList.toggle('on', on);
+  $('btn3d').setAttribute('aria-pressed', on);
+  if (on) {
+    map.setTerrain({ source: 'dem', exaggeration: 1.4 });
+    map.easeTo({ pitch: 65, zoom: Math.min(map.getZoom(), 14), duration: 900 });
+  } else {
+    map.setTerrain(null);
+    map.easeTo({ pitch: 0, duration: 600 });
+  }
+  persist();
+}
+
 function syncLabels() {
   const v = labelsOn() ? 'visible' : 'none';
   ['roads', 'labels'].forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', v));
@@ -205,6 +225,8 @@ function lineLength() {
 }
 
 let cache = {};
+let hourLabels = [];
+let pathKey = '', pathCache = null;
 function drawLines() {
   if (!map || !map.getSource('lines')) return;
   const L = lineLength();
@@ -225,6 +247,43 @@ function drawLines() {
     if (c.moon.alt > -1) add('moon', c.moon.az, 3, c.moon.alt < terrain.horizonAt(state.horizon, c.moon.az));
   }
   if (state.layers.mw && c.gc && c.gc.alt > 0) add('gc', c.gc.az, 3, true);
+  // Sky paths in a polar view around the Red Pin: distance from the pin = how low the body is.
+  const dots = [];
+  hourLabels.forEach((m) => m.remove()); hourLabels = [];
+  if (state.layers.paths && c.paths) {
+    const R = L * 0.8;
+    const polar = (p) => geo.destination(r, p.az, R * (1 - p.alt / 90));
+    const drawPath = (pts, kind, color, labels) => {
+      let seg = [];
+      const flush = () => { if (seg.length > 1) feats.push({ type: 'Feature', properties: { color, w: 2, dash: kind === 'gc' }, geometry: { type: 'LineString', coordinates: seg } }); seg = []; };
+      pts.forEach((p) => {
+        if (p.alt < 0) { flush(); return; }
+        const q = polar(p); seg.push([q.lon, q.lat]);
+        if (p.t.getTime() % 3600000 === 0) {
+          dots.push({ type: 'Feature', properties: { color, r: 3.5 }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } });
+          if (labels) {
+            const el = document.createElement('div'); el.className = 'hourlbl'; el.style.color = color;
+            el.textContent = DateTime.fromJSDate(p.t, { zone: state.zone }).toFormat('H');
+            hourLabels.push(new maplibregl.Marker({ element: el, anchor: 'left', offset: [5, 0] }).setLngLat([q.lon, q.lat]).addTo(map));
+          }
+        }
+      });
+      flush();
+    };
+    if (state.layers.sun) drawPath(c.paths.sun, 'sun', '#ffb347', true);
+    if (state.layers.moon) drawPath(c.paths.moon, 'moon', '#9fd3ff', true);
+    if (state.layers.mw && c.sun.alt < 0) drawPath(c.paths.gc, 'gc', '#c39bff', false);
+    // current positions as bigger dots
+    const now = (p, color) => { if (p.alt > 0) { const q = polar(p); dots.push({ type: 'Feature', properties: { color, r: 7 }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } }); } };
+    if (state.layers.sun) now(c.sun, '#ffd23f');
+    if (state.layers.moon) now(c.moon, '#e9eef5');
+  }
+  if (state.layers.shadow) {
+    const sh = astro.shadow(state.shadowH, c.sun);
+    if (sh) feats.push({ type: 'Feature', properties: { color: '#000000', w: 7, dash: false },
+      geometry: { type: 'LineString', coordinates: geo.line(r, sh.az, Math.min(sh.length, L * 3), 4) } });
+  }
+  map.getSource('dots').setData({ type: 'FeatureCollection', features: dots });
   if (state.layers.black && state.black) {
     feats.push({ type: 'Feature', properties: { color: LINE_COLORS.black, w: 2, dash: true },
       geometry: { type: 'LineString', coordinates: [[r.lon, r.lat], [state.black.lon, state.black.lat]] } });
@@ -254,6 +313,18 @@ function compute() {
   c.arch = astro.milkyWayArchTop(d, obs);
   c.gcWins = astro.gcWindows(obs, ds);
   c.quarters = astro.nextQuarters(ds, 4);
+  const pk = ds.getTime() + '|' + state.red.lat.toFixed(3) + ',' + state.red.lon.toFixed(3);
+  if (pk !== pathKey) {
+    const de = new Date(ds.getTime() + 864e5);
+    const night = new Date(ds.getTime() + 12 * 3600e3), nightEnd = new Date(night.getTime() + 864e5);
+    pathCache = {
+      sun: astro.sample(ds, de, 10, (t) => astro.bodyPos('Sun', t, obs)),
+      moon: astro.sample(ds, de, 10, (t) => astro.bodyPos('Moon', t, obs)),
+      gc: astro.sample(night, nightEnd, 10, (t) => astro.gcPos(t, obs)),
+    };
+    pathKey = pk;
+  }
+  c.paths = pathCache;
   if (state.horizon) {
     const key = ds.getTime() + '|' + horizonKey;
     if (key !== crossKey) {
@@ -602,7 +673,7 @@ function renderPanelsThrottled() {
 
 function persist() {
   store.set('state', { red: state.red, black: state.black, base: state.base, labels: state.labels, layers: state.layers,
-    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH, gear: state.gear });
+    hRed: state.hRed, hBlack: state.hBlack, shadowH: state.shadowH, gear: state.gear, view3d: state.view3d });
   history.replaceState(null, '', shareUrl());
 }
 
@@ -718,7 +789,7 @@ function initPlans() {
 // ---------- Init ----------
 function init() {
   const saved = store.get('state', null);
-  if (saved) Object.assign(state, saved);
+  if (saved) { const L = { ...state.layers, ...(saved.layers || {}) }; Object.assign(state, saved); state.layers = L; }
   readHash();
   state.zone = tzlookup(state.red.lat, state.red.lon);
 
@@ -773,9 +844,11 @@ function init() {
   $('lyLabels').onchange = () => { state.labels = $('lyLabels').checked; syncLabels(); persist(); };
   $('mapType').onclick = () => setBase(state.base === 'sat' ? 'osm' : 'sat');
   syncLabels();
-  [['lySun', 'sun'], ['lyMoon', 'moon'], ['lyMw', 'mw'], ['lyBlack', 'black']].forEach(([id, k]) => {
+  $('btn3d').onclick = () => set3d(!state.view3d);
+  map.on('load', () => { if (state.view3d) set3d(true); });
+  [['lySun', 'sun'], ['lyMoon', 'moon'], ['lyMw', 'mw'], ['lyBlack', 'black'], ['lyPaths', 'paths'], ['lyShadow', 'shadow']].forEach(([id, k]) => {
     $(id).checked = state.layers[k];
-    $(id).onchange = () => { state.layers[k] = $(id).checked; drawLines(); persist(); };
+    $(id).onchange = () => { state.layers[k] = $(id).checked; if (state.layers[k] === undefined) state.layers[k] = false; drawLines(); persist(); };
   });
 
   if (state.hRed.auto === undefined) state.hRed.auto = true;

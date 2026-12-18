@@ -32,6 +32,7 @@
   <div id="map" class="map"></div>
   <div class="mapctl">
     <button id="mapType" title="Switch between satellite and map">Map</button>
+    <button id="btn3d" aria-pressed="false" title="Tilt the map and show terrain in 3D">3D</button>
     <button id="btnKey" aria-expanded="false" aria-controls="legend">Key</button>
   </div>
   <div id="legend" class="legend" hidden>
@@ -100,6 +101,8 @@
       <label><input type="checkbox" id="lyMoon" checked> Moon: now, moonrise, moonset</label>
       <label><input type="checkbox" id="lyMw" checked> Milky Way core (when above horizon)</label>
       <label><input type="checkbox" id="lyBlack" checked> Subject (Black Pin)</label>
+      <label><input type="checkbox" id="lyPaths" checked> Sky paths (Sun, Moon and Milky Way through the day)</label>
+      <label><input type="checkbox" id="lyShadow"> Shadow of an object at the Red Pin</label>
     </fieldset>
     <div class="row end"><button value="close" class="primary">Done</button></div>
   </form>
