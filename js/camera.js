@@ -312,8 +312,18 @@ export function drawViewfinder() {
   box.hidden = hidden;
   if (hidden || !ctx.cache.sun) return;
   const o = optics();
-  const W = cv.clientWidth, H = Math.round(W * o.h / o.w);
-  cv.style.height = H + 'px';
+  let W, H;
+  if (box.classList.contains('docked')) {
+    // Phone dock: the frame keeps the dock's height; its width follows the sensor shape.
+    H = box.clientHeight || 128; W = Math.round(H * o.w / o.h);
+    const room = box.parentElement ? box.parentElement.clientWidth : W;
+    if (W > room) { W = room; H = Math.round(W * o.h / o.w); }
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  } else {
+    cv.style.width = '';
+    W = cv.clientWidth; H = Math.round(W * o.h / o.w);
+    cv.style.height = H + 'px';
+  }
   const dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr;
   const x = cv.getContext('2d');
@@ -435,7 +445,17 @@ export function init(c) {
         'line-dasharray': [3, 2] } }, 'lines-glow');
     drawFov();
   });
-  $('vf').onclick = () => { $('vf').classList.toggle('big'); drawViewfinder(); };
+  $('vf').onclick = () => {
+    const v = $('vf');
+    if (v.classList.contains('docked')) {        // phone: pop the small frame out over the map
+      v.classList.replace('docked', 'popped'); v.classList.add('big');
+      document.querySelector('.mapwrap').appendChild(v);
+    } else if (v.classList.contains('popped')) { // and tuck it back into the dock
+      v.classList.remove('popped', 'big'); v.classList.add('docked');
+      $('peekVf').prepend(v);
+    } else v.classList.toggle('big');
+    drawViewfinder();
+  };
   $('btnCam').onclick = openCam;
   $('camClose').onclick = () => $('dlgCam').close();
   new ResizeObserver(() => drawViewfinder()).observe($('vf'));

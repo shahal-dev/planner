@@ -555,6 +555,7 @@ function mwCard(c) {
     ? `<b>${fmtT(b.start)}–${fmtT(b.end)}</b> · core up to ${b.maxAlt.toFixed(0)}° in the ${geo.compass(b.peak.gc.az)}`
     : nt.coreDarkH > 0 ? 'The Moon is up whenever the core is.' : 'The core stays below the horizon while it is dark.';
   const summary = `<span class="badge ${nt.rating.cls}">${nt.rating.label}</span> ${b ? `${fmtT(b.start)}–${fmtT(b.end)}` : ''}`;
+  peekInfo = { cls: nt.rating.cls, label: nt.rating.label, win: b ? `${fmtT(b.start)}–${fmtT(b.end)}` : (nt.coreDarkH > 0 ? 'Moon up with the core' : 'core not up after dark') };
   return card('Milky Way tonight', 'var(--mw)', `
     <div class="mwhead"><span class="badge ${nt.rating.cls}">${nt.rating.label}</span><span class="sub">${nt.goodH.toFixed(1)} h of dark, moonless core sky</span></div>
     <div class="domewrap"><canvas id="mwDome" class="dome" aria-label="The whole sky above you now, with the Milky Way"></canvas>
@@ -572,8 +573,10 @@ function mwCard(c) {
       : '<span class="sub">None in the next 4 months from here.</span>'}</div>`, { id: 'mw', summary });
 }
 
-function drawMwDome() {
-  const cv = $('mwDome'); if (!cv || !cv.clientWidth) return;
+function drawMwDome() { drawDome($('mwDome')); }
+function drawPeek() { if (mqPhone.matches) drawDome($('peekDome')); }
+function drawDome(cv) {
+  if (!cv || !cv.clientWidth || !cache.sun) return;
   const c = cache, S = cv.clientWidth, dpr = window.devicePixelRatio || 1;
   cv.width = S * dpr; cv.height = S * dpr;
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -729,6 +732,7 @@ function renderPanels() {
     { id: 'phases', summary: `Next: ${c.quarters[0].name} ${DateTime.fromJSDate(c.quarters[0].date, { zone: state.zone }).toFormat('d LLL')}` }));
 
   $('dynTop').innerHTML = top.join('');
+  if (peekInfo) $('peekSum').innerHTML = `<span class="badge ${peekInfo.cls}">${peekInfo.label}</span><span class="t">Milky Way · ${peekInfo.win}</span><span class="more">Details</span>`;
   $('dyn').innerHTML = rest.join('');
   bindPanelInputs();
   bindFolds();
@@ -1083,6 +1087,7 @@ function refresh(fast) {
     drawLines();
     drawChart();
     cam.update();
+    drawPeek();
     if (!fast) { renderPanels(); renderEvents(); persist(); }
     else renderPanelsThrottled();
   });
@@ -1242,6 +1247,77 @@ function initPlans() {
   };
 }
 
+// ---------- Floating chrome: layout, phone dock, viewfinder placement ----------
+const mqPhone = matchMedia('(max-width: 820px)');
+let peekInfo = null;
+
+function setSheet(open) {
+  $('panels').classList.toggle('open', open);
+  $('sheetToggle').setAttribute('aria-expanded', open);
+  $('peekSum').setAttribute('aria-expanded', open);
+  if (open) setTimeout(() => { drawMwStrip(); drawLightStrip(); drawProfile(); }, 30);
+}
+
+// Pixel sizes of the chrome, shared with CSS and used as map padding so the pins
+// stay centred in the part of the map you can see.
+function layoutChrome() {
+  const root = document.documentElement.style;
+  const tb = document.querySelector('.timebar'), top = document.querySelector('.top');
+  root.setProperty('--tb-h', tb.offsetHeight + 'px');
+  if (mqPhone.matches) root.setProperty('--peek-h', $('peek').offsetHeight + 'px');
+  const H = window.innerHeight, gap = mqPhone.matches ? 10 : 12;
+  const uiTop = top.getBoundingClientRect().bottom + gap;
+  let bottom, left = 0;
+  if (mqPhone.matches) {
+    const tbTop = tb.getBoundingClientRect().top;
+    bottom = H - tbTop + $('peek').offsetHeight + gap;
+  } else {
+    bottom = H - tb.getBoundingClientRect().top + gap;
+    left = $('panels').getBoundingClientRect().right;
+  }
+  if (map) map.setPadding({ top: uiTop, bottom, left, right: 0 });
+}
+
+function placeViewfinder() {
+  const vf = $('vf');
+  if (mqPhone.matches) {
+    if (!vf.classList.contains('popped') && vf.parentElement !== $('peekVf')) { $('peekVf').prepend(vf); vf.classList.add('docked'); vf.classList.remove('big'); }
+  } else if (vf.parentElement !== document.querySelector('.mapwrap')) {
+    document.querySelector('.mapwrap').appendChild(vf); vf.classList.remove('docked', 'popped');
+  }
+  cam.drawViewfinder();
+}
+
+function initDock() {
+  let y0 = null, swiped = false;
+  const down = (e) => { y0 = e.clientY; swiped = false; };
+  const up = (e) => {
+    if (y0 == null) return;
+    const dy = e.clientY - y0; y0 = null;
+    if (Math.abs(dy) > 24) { swiped = true; setSheet(dy < 0); }
+  };
+  const tap = () => { if (swiped) { swiped = false; return; } setSheet(!$('panels').classList.contains('open')); };
+  ['sheetToggle', 'peekSum'].forEach((id) => {
+    $(id).addEventListener('pointerdown', down);
+    $(id).addEventListener('pointerup', up);
+    $(id).onclick = tap;
+  });
+  $('peekDomeBtn').onclick = () => {
+    setSheet(true);
+    const mw = $('panels').querySelector('details[data-card="mw"]');
+    if (mw && !mw.open) mw.open = true;
+    $('panels').querySelector('.cards').scrollTop = 0;
+  };
+  $('vfOff').onclick = () => ($('vf').classList.contains('popped') ? $('vf').click() : cam.openCam());
+  const ro = new ResizeObserver(() => layoutChrome());
+  ro.observe(document.querySelector('.timebar')); ro.observe($('peek')); ro.observe(document.querySelector('.top'));
+  window.addEventListener('resize', layoutChrome);
+  mqPhone.addEventListener('change', () => { setSheet(false); placeViewfinder(); layoutChrome(); drawPeek(); });
+  placeViewfinder();
+  layoutChrome();
+  drawPeek();
+}
+
 // ---------- Init ----------
 function init() {
   const saved = store.get('state', null);
@@ -1267,12 +1343,7 @@ function init() {
   initPlans();
   account.init({ toast, onChange: (keys) => { if (keys.includes('plans') && $('dlgPlans').open) renderPlans(); } });
 
-  $('sheetToggle').onclick = () => {
-    const open = !$('panels').classList.contains('open');
-    $('panels').classList.toggle('open', open);
-    $('sheetToggle').setAttribute('aria-expanded', open);
-    setTimeout(() => map.resize(), 260);
-  };
+  initDock();
   const setKey = (open) => { $('legend').hidden = !open; $('btnKey').setAttribute('aria-expanded', open); $('btnKey').classList.toggle('on', open); };
   $('btnKey').onclick = (e) => { e.stopPropagation(); setKey($('legend').hidden); };
   $('legendClose').onclick = () => setKey(false);

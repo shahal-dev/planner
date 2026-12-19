@@ -75,7 +75,18 @@
   </div>
   </div>
   <aside id="panels" class="panels" aria-label="Planner panels">
-    <button id="sheetToggle" class="grip" aria-expanded="false" aria-label="Show all panels"><span></span></button>
+    <div id="peek" class="peek">
+      <button id="sheetToggle" class="grip" aria-expanded="false" aria-label="Show all details"><span></span></button>
+      <button id="peekSum" class="peeksum" type="button" aria-label="Show all details"></button>
+      <div class="peekrow">
+        <button type="button" id="peekDomeBtn" class="peektile peekdome" aria-label="The sky above you now. Show Milky Way details.">
+          <canvas id="peekDome" aria-hidden="true"></canvas><span class="peekcap">Sky above you</span></button>
+        <div id="peekVf" class="peektile peekvf">
+          <button type="button" id="vfOff" class="vfoff"><b>Viewfinder</b><span>Set a camera and aim to see the shot</span></button>
+          <span class="peekcap">Through your lens</span>
+        </div>
+      </div>
+    </div>
     <div class="cards">
       <div id="dynTop"></div>
       <section id="camSum" class="card"></section>

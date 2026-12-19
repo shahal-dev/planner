@@ -177,13 +177,12 @@ function render() {
     box.innerHTML = `
       <div class="acct-who">${user.photoURL ? `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">` : ''}
         <div><b>${esc(user.displayName || 'Signed in')}</b><small>${esc(user.email || '')}</small></div></div>
-      <p class="hint">Your 3D token, plans, camera presets, custom gear and settings are saved to your account and follow you to any device where you sign in. Only you can read them.</p>
+      <p class="hint">Your 3D token, plans, camera presets, custom gear and settings are saved to your account and follow you to any device where you sign in. Changes save automatically a few seconds after you make them. Only you can read them.</p>
       <p class="acct-status">${esc(status)}</p>
-      <div class="row"><button type="button" id="acctSync">Sync now</button><button type="button" id="acctOut" class="primary">Sign out</button></div>
+      <div class="row"><button type="button" id="acctOut">Sign out</button></div>
       <details class="acct-danger"><summary>Delete my saved data</summary>
         <p class="hint">Removes everything stored in your account for this app. The copy in this browser stays.</p>
         <button type="button" id="acctDel">Delete from my account</button></details>`;
-    $('acctSync').onclick = () => { status = 'Syncing…'; render(); sync(); };
     $('acctOut').onclick = signOutNow;
     $('acctDel').onclick = deleteCloud;
   } else {
