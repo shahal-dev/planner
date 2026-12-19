@@ -176,6 +176,8 @@ function initMap() {
     if (state.tap === 'black') setBlack(p); else setRed(p, false);
   });
   map.on('moveend', drawLines);
+  map.on('moveend', updateMaxZoom);
+  map.on('load', updateMaxZoom);
   map.on('load', () => {
     drawLines();
     document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
@@ -212,6 +214,35 @@ function syncLabels() {
   document.querySelectorAll('input[name=base]').forEach((r) => (r.checked = r.value === state.base));
 }
 
+// Satellite imagery resolution varies by place. Ask Esri which zoom levels really have imagery at the
+// map centre and stop zooming there, so nobody sees the grey "Map data not yet available" tiles.
+const availCache = new Map();
+async function satAvailable(z, lat, lon) {
+  const n = 2 ** z;
+  const x = Math.floor((lon + 180) / 360 * n);
+  const r = lat * Math.PI / 180;
+  const y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+  const k = `${z}/${y}/${x}`;
+  if (availCache.has(k)) return availCache.get(k);
+  const p = fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tilemap/${z}/${y}/${x}/1/1?f=json`)
+    .then((r) => r.json()).then((j) => !!(j.data && j.data[0])).catch(() => true);
+  availCache.set(k, p);
+  return p;
+}
+let maxZoomSeq = 0;
+async function updateMaxZoom() {
+  const seq = ++maxZoomSeq;
+  // MapLibre loads 256-px raster tiles at round(mapZoom + 1), so the map can go to (tile zoom - 1.5).
+  if (state.base !== 'sat') { map.setMaxZoom(state.base === 'topo' ? 17.5 : 20); return; }
+  const c = map.getCenter();
+  let best = 13;
+  for (let z = 19; z >= 14; z--) {
+    if (await satAvailable(z, c.lat, c.lng)) { best = z; break; }
+  }
+  if (seq !== maxZoomSeq) return;
+  map.setMaxZoom(best - 1.5);
+}
+
 function setBase(b) {
   state.base = b;
   const src = map.getSource('base');
@@ -223,6 +254,7 @@ function setBase(b) {
     map.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'roads');
   }
   syncLabels();
+  updateMaxZoom();
   persist();
 }
 
