@@ -1,19 +1,17 @@
-// Photorealistic 3D view: Google Photorealistic 3D Tiles in CesiumJS, seen from the camera pin
-// through the chosen lens, with the real Sun, Moon and stars for the chosen time.
-// Needs the user's own Google Maps Platform API key (Map Tiles API), kept in this browser only.
-import * as astro from './astro.js';
+// 3D sky view: flat ground (satellite imagery) and a level horizon, seen from the camera pin through
+// the chosen lens, with the real Sun, Moon, stars, Milky Way and day/night lighting for the chosen time.
+// Terrain is left out on purpose: free elevation data is too coarse to trust for the skyline.
+// Free: no account or key needed.
 import * as geo from './geo.js';
+import * as milkyway from './milkyway.js';
 
 const CESIUM = 'https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/';
-const KEY = 'pp.googleKey';
 const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180;
 
-let ctx, viewer = null, tileset = null, loading = null, mode = 'camera';
-let view = { az: 0, alt: 5 }, camH = null, darkK = 1, groundMsg = '';
+let ctx, viewer = null, loading = null, mode = 'camera';
+let view = { az: 0, alt: 5 }, camH = null;
 
-function getKey() { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } }
-function setKey(k) { try { k ? localStorage.setItem(KEY, k) : localStorage.removeItem(KEY); } catch { /* */ } }
 
 function loadCesium() {
   if (window.Cesium) return Promise.resolve();
@@ -33,13 +31,6 @@ export function init(c) {
   ctx = c;
   $('btnReal3d').onclick = open;
   $('r3Close').onclick = close;
-  $('r3KeySave').onclick = () => {
-    const k = $('r3Key').value.trim();
-    if (!k) return;
-    setKey(k); $('r3Key').value = '';
-    start();
-  };
-  $('r3KeyForget').onclick = () => { setKey(''); destroy(); showSetup(); };
   $('r3Time').oninput = () => {
     ctx.setDate(new Date(ctx.dayStart().getTime() + +$('r3Time').value * 60000));
     setTimeout(syncClock, 40);
@@ -68,18 +59,12 @@ export function init(c) {
   new ResizeObserver(() => viewer && placeCamera()).observe(box);
 }
 
-function showSetup(keepStatus) {
-  $('r3Setup').hidden = false;
-  if (!keepStatus) $('r3Status').textContent = '';
-}
-
 async function open() {
   $('r3').hidden = false;
   const mins = Math.round((ctx.state.date - ctx.dayStart()) / 60000);
   $('r3Time').value = Math.max(0, Math.min(1439, mins));
   const a = ctx.aim();
   view = { az: a.az, alt: a.alt };
-  if (!getKey()) { showSetup(); return; }
   start();
 }
 
@@ -88,12 +73,7 @@ function close() {
   if (viewer) viewer.useDefaultRenderLoop = false;
 }
 
-function destroy() {
-  if (viewer) { viewer.destroy(); viewer = null; tileset = null; camH = null; }
-}
-
 async function start() {
-  $('r3Setup').hidden = true;
   $('r3Status').textContent = 'Loading 3D engine…';
   try {
     await loadCesium();
@@ -106,86 +86,39 @@ async function start() {
     viewer = new C.Viewer('r3Box', {
       baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
       navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
-      selectionIndicator: false, globe: false, requestRenderMode: false,
+      selectionIndicator: false, requestRenderMode: false,
     });
-    viewer.scene.skyAtmosphere.show = true;
-    viewer.scene.sun.show = true;
-    viewer.scene.moon.show = true;
-    viewer.clock.shouldAnimate = false;
-    // Darken the (pre-lit) photo meshes at dusk and night; the sky is drawn by Cesium for the real time.
-    viewer.scene.postProcessStages.add(new C.PostProcessStage({
-      fragmentShader: `
-        uniform sampler2D colorTexture;
-        uniform sampler2D depthTexture;
-        uniform float k;
-        uniform vec3 tint;
-        in vec2 v_textureCoordinates;
-        void main() {
-          vec4 c = texture(colorTexture, v_textureCoordinates);
-          float d = czm_readDepth(depthTexture, v_textureCoordinates);
-          if (d < 1.0) c.rgb = c.rgb * k * tint;
-          out_FragColor = c;
-        }`,
-      uniforms: { k: () => darkK, tint: () => tint() },
+    viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      maximumLevel: 17, credit: 'Imagery © Esri, Maxar, Earthstar Geographics',
     }));
-    viewer.scene.postRender.addEventListener(overlay);
-    try {
-      C.GoogleMaps.defaultApiKey = getKey();
-      tileset = await C.createGooglePhotorealistic3DTileset();
-      viewer.scene.primitives.add(tileset);
-      tileset.tileFailed.addEventListener(() => {
-        $('r3Status').textContent = 'Google refused some 3D tiles. Check that the Map Tiles API is enabled for your key.';
-      });
-    } catch (e) {
-      $('r3Status').textContent = 'Google 3D tiles could not load with this key. Check the key and that the Map Tiles API is enabled.';
-      showSetup(true);
-      viewer.useDefaultRenderLoop = true;
-      placeCamera();
-      return;
-    }
+    const sc = viewer.scene;
+    sc.globe.enableLighting = true;          // night side goes dark at the chosen time
+    // Cesium normally switches lighting off when the camera is near the ground; keep it on.
+    sc.globe.lightingFadeOutDistance = 1; sc.globe.lightingFadeInDistance = 2;
+    sc.globe.nightFadeOutDistance = 1; sc.globe.nightFadeInDistance = 2;
+    sc.skyAtmosphere.show = true;
+    sc.sun.show = true; sc.moon.show = true;
+    viewer.clock.shouldAnimate = false;
+    sc.postRender.addEventListener(overlay);
   }
   viewer.useDefaultRenderLoop = true;
   setMode('camera');
   syncClock();
-  camH = null;
-  placeCamera();
   await groundHeight();
   placeCamera();
 }
 
-// Height of the 3D surface at the camera pin (tiles use ellipsoid heights, not sea level).
+// Camera stands on a level ground plane at tripod height.
 async function groundHeight() {
-  const C = window.Cesium, r = ctx.state.red;
-  $('r3Status').textContent = 'Finding the ground at the camera pin…';
-  camH = (ctx.state.hRed.ground || 0) + 30; // rough start while tiles load
-  placeCamera();
-  try {
-    const carto = [C.Cartographic.fromDegrees(r.lon, r.lat)];
-    const res = await Promise.race([
-      viewer.scene.sampleHeightMostDetailed(carto),
-      new Promise((ok) => setTimeout(() => ok(null), 15000)),
-    ]);
-    if (res && Number.isFinite(res[0].height)) {
-      camH = res[0].height + ctx.state.hRed.offset;
-      groundMsg = '';
-    } else groundMsg = 'Ground height not found yet; the camera may be a little high.';
-  } catch { groundMsg = 'Ground height not found yet; the camera may be a little high.'; }
-  $('r3Status').textContent = groundMsg;
-}
-
-function tint() {
-  const s = ctx.cache.sun.alt;
-  if (s >= 6) return new window.Cesium.Cartesian3(1, 1, 1);
-  if (s >= -4) return new window.Cesium.Cartesian3(1.05, 0.85, 0.7);
-  return new window.Cesium.Cartesian3(0.75, 0.85, 1.1);
+  camH = Math.max(1.5, ctx.state.hRed.offset);
+  $('r3Status').textContent = '';
 }
 
 function syncClock() {
   const C = window.Cesium;
   if (!viewer) return;
   viewer.clock.currentTime = C.JulianDate.fromDate(ctx.state.date);
-  const s = ctx.cache.sun.alt;
-  darkK = s >= 6 ? 1 : s >= -4 ? 0.8 : s >= -6 ? 0.45 : s >= -12 ? 0.22 : 0.1;
   const dt = luxon.DateTime.fromJSDate(ctx.state.date, { zone: ctx.state.zone });
   $('r3When').textContent = dt.toFormat('ccc d LLL yyyy, HH:mm');
 }
@@ -257,6 +190,24 @@ function overlay() {
   // Labels at sky directions
   const cam = viewer.camera.positionWC;
   const enu = C.Transforms.eastNorthUpToFixedFrame(cam);
+  const project = (az, alt) => {
+    const a = az * D2R, h = alt * D2R;
+    const world = C.Matrix4.multiplyByPoint(enu, new C.Cartesian3(Math.sin(a) * Math.cos(h) * 1e6, Math.cos(a) * Math.cos(h) * 1e6, Math.sin(h) * 1e6), new C.Cartesian3());
+    const dir = C.Cartesian3.subtract(world, cam, new C.Cartesian3());
+    if (C.Cartesian3.dot(dir, viewer.camera.directionWC) <= 0) return null;
+    const s = viewer.scene.cartesianToCanvasCoordinates(world);
+    return s ? [s.x, s.y] : null;
+  };
+  // Milky Way band drawn on top of Cesium's star background, so it is clearly visible.
+  const cc = ctx.cache;
+  g.save(); g.beginPath(); g.rect(0, 0, f.W, f.H); g.clip();
+  g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.75;
+  milkyway.draw(g, project, f.k * D2R, ctx.state.date, cc.obs, { sunAlt: cc.sun.alt, moonAlt: cc.moon.alt, moonIllum: cc.moonI.illum }, f.W, f.H);
+  g.restore();
+  // Darken outside the frame again on top of the band.
+  g.fillStyle = '#000000a0';
+  g.fillRect(0, 0, f.W, y0); g.fillRect(0, y0 + f.fh, f.W, f.H - y0 - f.fh);
+  g.fillRect(0, y0, x0, f.fh); g.fillRect(x0 + f.fw, y0, f.W - x0 - f.fw, f.fh);
   const label = (p, text, color) => {
     if (!p || p.alt < -5) return;
     const a = p.az * D2R, h = p.alt * D2R;

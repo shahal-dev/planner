@@ -8,6 +8,7 @@ import * as skyui from './skyui.js';
 import * as ar from './ar.js';
 import * as calendar from './calendar.js';
 import * as view3d from './view3d.js';
+import * as milkyway from './milkyway.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -162,7 +163,7 @@ function initMap() {
         { id: 'roads', type: 'raster', source: 'roads', paint: { 'raster-opacity': 0.75 }, layout: { visibility: labelsOn() ? 'visible' : 'none' } },
         { id: 'labels', type: 'raster', source: 'labels', layout: { visibility: labelsOn() ? 'visible' : 'none' } },
         { id: 'lights', type: 'raster', source: 'lights', layout: { visibility: state.layers.lights ? 'visible' : 'none' },
-          paint: { 'raster-opacity': 0.65 } },
+          paint: { 'raster-opacity': 0.75, 'raster-saturation': 0.3, 'raster-contrast': 0.2 } },
         { id: 'bld3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 13,
           layout: { visibility: 'none' },
           paint: { 'fill-extrusion-color': '#c9c3b8', 'fill-extrusion-opacity': 0.85,
@@ -217,6 +218,10 @@ function initMap() {
 
 function labelsOn() { return state.base === 'sat' && state.labels; }
 function syncLights() {
+  $('btnLight').classList.toggle('on', !!state.layers.lights);
+  $('btnLight').setAttribute('aria-pressed', !!state.layers.lights);
+  $('lpKey').hidden = !state.layers.lights;
+  $('lyLights').checked = !!state.layers.lights;
   if (!map.getLayer('lights')) return;
   map.setLayoutProperty('lights', 'visibility', state.layers.lights ? 'visible' : 'none');
 }
@@ -393,7 +398,7 @@ function drawLines() {
   if (state.black) {
     // Only add/remove when it changes: re-adding a marker mid-drag cancels the drag.
     const onMap = !!blackMk._map;
-    if (state.layers.black && !onMap) blackMk.addTo(map);
+    if (state.layers.black && !onMap) blackMk.setLngLat([state.black.lon, state.black.lat]).addTo(map);
     else if (!state.layers.black && onMap) blackMk.remove();
   }
 }
@@ -462,61 +467,138 @@ function moonSvg(angle, size = 44) {
     <circle cx="${cx}" cy="${cy}" r="${r}" fill="#262c36"/><path d="${d}" fill="#e9eef5"/></svg>`;
 }
 
-function card(title, color, body) {
-  return `<section class="card"><h3><span class="sw" style="background:${color}"></span>${title}</h3>${body}</section>`;
+// Cards: `opts.id` makes a card collapsible; which ones are open is remembered.
+let openCards = null;
+const DEFAULT_OPEN = ['mw', 'light', 'subject'];
+function isOpen(id) {
+  if (!openCards) openCards = new Set(store.get('openCards', DEFAULT_OPEN));
+  return openCards.has(id);
+}
+function card(title, color, body, opts = {}) {
+  const head = `<span class="sw" style="background:${color}"></span>${title}`;
+  if (!opts.id) return `<section class="card"><h3>${head}</h3>${body}</section>`;
+  return `<details class="card fold" data-card="${opts.id}" ${isOpen(opts.id) ? 'open' : ''}>
+    <summary><h3>${head}<span class="grow"></span><span class="chev" aria-hidden="true"></span></h3>
+    ${opts.summary ? `<div class="sumline">${opts.summary}</div>` : ''}</summary>${body}</details>`;
+}
+function bindFolds() {
+  document.querySelectorAll('#panels details.fold').forEach((d) => d.addEventListener('toggle', () => {
+    isOpen('');
+    if (d.open) openCards.add(d.dataset.card); else openCards.delete(d.dataset.card);
+    store.set('openCards', [...openCards]);
+    if (d.open) { drawMwStrip(); drawLightStrip(); drawProfile(); }
+  }));
+}
+
+function mwCard(c) {
+  const nt = milkyway.night(c.obs, c.ds);
+  const b = nt.best;
+  const dayFn = (i) => DateTime.fromJSDate(c.ds, { zone: state.zone }).plus({ days: i }).toJSDate();
+  const next = milkyway.nextGood(c.obs, c.ds, (i) => dayFn(i + 1), 1, 4);
+  const dlabel = (d) => DateTime.fromJSDate(d, { zone: state.zone }).toFormat('ccc d LLL');
+  const bestTxt = b
+    ? `<b>${fmtT(b.start)}–${fmtT(b.end)}</b> · core up to ${b.maxAlt.toFixed(0)}° in the ${geo.compass(b.peak.gc.az)}`
+    : nt.coreDarkH > 0 ? 'The Moon is up whenever the core is.' : 'The core stays below the horizon while it is dark.';
+  const summary = `<span class="badge ${nt.rating.cls}">${nt.rating.label}</span> ${b ? `${fmtT(b.start)}–${fmtT(b.end)}` : ''}`;
+  return card('Milky Way tonight', 'var(--mw)', `
+    <div class="mwhead"><span class="badge ${nt.rating.cls}">${nt.rating.label}</span><span class="sub">${nt.goodH.toFixed(1)} h of dark, moonless core sky</span></div>
+    <canvas id="mwStrip" class="strip" aria-label="Tonight: darkness, Moon and Milky Way core height"></canvas>
+    <div class="legendrow"><i style="background:#c39bff"></i>core height <i style="background:#d6e3f5"></i>Moon up <i style="background:#0a0e1a;border:1px solid #444"></i>dark</div>
+    <p class="mwbest">${bestTxt}</p>
+    <div class="sub">Moon ${Math.round(nt.illum * 100)}% lit${c.moonRS.set ? ` · sets ${fmtT(c.moonRS.set)}` : ''}${c.moonRS.rise ? ` · rises ${fmtT(c.moonRS.rise)}` : ''}</div>
+    <div class="row">
+      ${b ? `<button class="primary" data-go-time="${b.peak.t.getTime()}">Go to best time</button>` : ''}
+      <button id="aimCore">Point camera at the core</button>
+    </div>
+    <div class="sub" style="margin-top:8px">Next good nights (1 h or more)</div>
+    <div class="chips">${next.length ? next.map((x) => `<button class="chip" data-go-time="${(x.best ? x.best.peak.t : x.day).getTime()}">${dlabel(x.day)} · ${x.hours.toFixed(1)} h</button>`).join('')
+      : '<span class="sub">None in the next 4 months from here.</span>'}</div>`, { id: 'mw', summary });
+}
+
+function drawMwStrip() {
+  const cv = $('mwStrip'); if (!cv || !cv.clientWidth) return;
+  const c = cache, nt = milkyway.night(c.obs, c.ds);
+  // Show from sunset −1 h to sunrise +1 h.
+  const pts = nt.pts;
+  let i0 = pts.findIndex((p) => p.sun < 0); i0 = Math.max(0, i0 - 6);
+  let i1 = pts.length - 1; for (let i = pts.length - 1; i > 0; i--) if (pts[i].sun < 0) { i1 = Math.min(pts.length - 1, i + 6); break; }
+  const P = pts.slice(i0, i1 + 1);
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const t0 = P[0].t.getTime(), t1 = P[P.length - 1].t.getTime();
+  const X = (t) => (t - t0) / (t1 - t0) * W, Y = (a) => H - 14 - Math.max(0, a) / 60 * (H - 22);
+  const dx = W / (P.length - 1) + 1;
+  P.forEach((p) => { g.fillStyle = skyColor(p.sun); g.fillRect(X(p.t), 0, dx, H - 12); });
+  P.forEach((p) => { if (p.moon > 0 && p.sun < -6) { g.fillStyle = '#d6e3f540'; g.fillRect(X(p.t), 0, dx, H - 12); } });
+  P.forEach((p) => { if (p.good) { g.fillStyle = '#c39bff55'; g.fillRect(X(p.t), 0, dx, H - 12); } });
+  g.strokeStyle = '#c39bff'; g.lineWidth = 2.5; g.beginPath();
+  let pen = false;
+  P.forEach((p) => { if (p.gc.alt > 0) { const x = X(p.t), y = Y(p.gc.alt); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; } else pen = false; });
+  g.stroke();
+  g.fillStyle = '#ffffffaa'; g.font = '10.5px system-ui';
+  for (let t = Math.ceil(t0 / 7200e3) * 7200e3; t < t1; t += 7200e3) {
+    const x = X(t); g.fillRect(x, H - 12, 1, 4); g.fillText(fmtT(new Date(t)).slice(0, 2), x + 2, H - 2);
+  }
+  if (state.date >= t0 && state.date <= t1) { g.fillStyle = '#fff'; g.fillRect(X(state.date) - 1, 0, 2, H - 12); }
+}
+
+function lightCard(c) {
+  const t = c.sunT, now = astro.lightLabel(c.sun.alt);
+  const span = (a, b) => `${fmtT(a)}–${fmtT(b)}`;
+  const summary = `${now} · sunrise ${fmtT(c.sunRS.rise)} · sunset ${fmtT(c.sunRS.set)}`;
+  return card('Light today', 'var(--sunrise)', `
+    <canvas id="lightStrip" class="strip" aria-label="Today's light: night, twilight, blue hour, golden hour and day"></canvas>
+    <div class="legendrow"><i style="background:#c9772d"></i>golden <i style="background:#2b55a0"></i>blue <i style="background:#1d2f5a"></i>twilight <i style="background:#0a0e1a;border:1px solid #444"></i>night <i style="background:#d6e3f5"></i>Moon up</div>
+    <div class="lightnow"><span class="light">${now}</span> Sun ${fmtAlt(c.sun.alt)} ${geo.compass(c.sun.az)} · ${moonSvg(c.moonI.angle, 18)} Moon ${Math.round(c.moonI.illum * 100)}% ${c.moon.alt > 0 ? `up ${fmtAlt(c.moon.alt)} ${geo.compass(c.moon.az)}` : 'down'}</div>
+    <div class="sub">Evening golden hour ${span(t.goldenPmStart, t.bluePmStart)} · blue hour ${span(t.bluePmStart, t.civilDusk)}</div>
+    <details class="more"><summary>Exact times</summary>
+      <dl class="kv">
+        <dt>Sunrise</dt><dd>${fmtTA(c.sunRS.rise, c.sunRS.riseAz)}</dd>
+        <dt>Sunset</dt><dd>${fmtTA(c.sunRS.set, c.sunRS.setAz)}</dd>
+        <dt>Moonrise</dt><dd>${fmtTA(c.moonRS.rise, c.moonRS.riseAz)}</dd>
+        <dt>Moonset</dt><dd>${fmtTA(c.moonRS.set, c.moonRS.setAz)}</dd>
+        <dt>Astronomical dawn</dt><dd>${fmtT(t.astroDawn)}</dd>
+        <dt>Blue hour (morning)</dt><dd>${span(t.civilDawn, t.blueAmEnd)}</dd>
+        <dt>Golden hour (morning)</dt><dd>${span(t.blueAmEnd, t.goldenAmEnd)}</dd>
+        <dt>Golden hour (evening)</dt><dd>${span(t.goldenPmStart, t.bluePmStart)}</dd>
+        <dt>Blue hour (evening)</dt><dd>${span(t.bluePmStart, t.civilDusk)}</dd>
+        <dt>Astronomical dusk</dt><dd>${fmtT(t.astroDusk)}</dd>
+      </dl>
+      <div class="sub" style="margin-top:6px">Golden: Sun +6° to −4°. Blue: −4° to −6°. ${c.moonI.name}, ${c.moonI.diamDeg.toFixed(3)}° wide.</div>
+    </details>`, { id: 'light', summary });
+}
+
+function drawLightStrip() {
+  const cv = $('lightStrip'); if (!cv || !cv.clientWidth || !dayCurve) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const { ds, de, pts } = dayCurve;
+  const X = (t) => (t - ds) / (de - ds) * W;
+  const band = H - 26;
+  for (let i = 0; i < pts.length - 1; i++) { g.fillStyle = skyColor(pts[i].s); g.fillRect(X(pts[i].t), 0, X(pts[i + 1].t) - X(pts[i].t) + 1, band); }
+  // Moon-up lane
+  for (let i = 0; i < pts.length - 1; i++) if (pts[i].m > 0) { g.fillStyle = '#d6e3f5'; g.fillRect(X(pts[i].t), band - 4, X(pts[i + 1].t) - X(pts[i].t) + 1, 4); }
+  const c = cache;
+  const mark = (t, label, color, up) => {
+    if (!t) return;
+    const x = X(t);
+    g.fillStyle = color; g.fillRect(x - 1, 0, 2, band);
+    g.font = '600 10.5px system-ui'; g.textAlign = 'center';
+    g.fillText(`${up ? '↑' : '↓'}${fmtT(t)}`, Math.min(W - 22, Math.max(22, x)), band + 12);
+    g.fillStyle = '#9aa4b2'; g.font = '10px system-ui'; g.fillText(label, Math.min(W - 22, Math.max(22, x)), band + 23);
+    g.textAlign = 'left';
+  };
+  mark(c.sunRS.rise, 'sunrise', '#ffd23f', true);
+  mark(c.sunRS.set, 'sunset', '#ff8a3d', false);
+  g.fillStyle = '#fff'; g.fillRect(X(state.date) - 1, 0, 2, band);
 }
 
 function renderPanels() {
   const c = cache; if (!c.sun) return;
-  const t = c.sunT;
-  const light = astro.lightLabel(c.sun.alt);
-  const html = [];
-
-  html.push(card('Sun and Moon now', 'var(--sun)', `
-    <div class="two">
-      <div><div class="sub">Sun</div><div class="big">${fmtAlt(c.sun.alt)}</div><div class="sub">az ${fmtAz(c.sun.az)}</div></div>
-      <div><div class="sub">Moon</div><div class="big">${fmtAlt(c.moon.alt)}</div><div class="sub">az ${fmtAz(c.moon.az)}</div></div>
-    </div>
-    <div class="row moonrow">${moonSvg(c.moonI.angle)}
-      <div><div>${c.moonI.name}</div><div class="sub">${(c.moonI.illum * 100).toFixed(0)}% lit · ${c.moonI.diamDeg.toFixed(3)}° wide</div></div>
-      <span class="grow"></span><span class="light">${light}</span></div>`));
-
-  html.push(card('Rise and set', 'var(--sunrise)', `
-    <dl class="kv">
-      <dt>Sunrise</dt><dd>${fmtTA(c.sunRS.rise, c.sunRS.riseAz)}</dd>
-      <dt>Sunset</dt><dd>${fmtTA(c.sunRS.set, c.sunRS.setAz)}</dd>
-      <dt>Moonrise</dt><dd>${fmtTA(c.moonRS.rise, c.moonRS.riseAz)}</dd>
-      <dt>Moonset</dt><dd>${fmtTA(c.moonRS.set, c.moonRS.setAz)}</dd>
-    </dl>${terrainRows(c)}`));
-
-  const span = (a, b) => `${fmtT(a)}–${fmtT(b)}`;
-  html.push(card('Twilight, golden and blue hour', 'var(--moonset)', `
-    <dl class="kv">
-      <dt>Astronomical dawn</dt><dd>${fmtT(t.astroDawn)}</dd>
-      <dt>Nautical dawn</dt><dd>${fmtT(t.nautDawn)}</dd>
-      <dt>Blue hour</dt><dd>${span(t.civilDawn, t.blueAmEnd)}</dd>
-      <dt>Golden hour</dt><dd>${span(t.blueAmEnd, t.goldenAmEnd)}</dd>
-      <dt>Golden hour</dt><dd>${span(t.goldenPmStart, t.bluePmStart)}</dd>
-      <dt>Blue hour</dt><dd>${span(t.bluePmStart, t.civilDusk)}</dd>
-      <dt>Nautical dusk</dt><dd>${fmtT(t.nautDusk)}</dd>
-      <dt>Astronomical dusk</dt><dd>${fmtT(t.astroDusk)}</dd>
-    </dl>
-    <div class="sub" style="margin-top:6px">Golden: Sun +6° to −4°. Blue: −4° to −6°.</div>`));
-
-  const wins = c.gcWins.length ? c.gcWins.map((w) => `
-      <div class="win"><b>${fmtT(w.start)}–${fmtT(w.end)}</b>
-      <div class="sub">from ${fmtAz(w.startAz)} to ${fmtAz(w.endAz)} · max ${w.maxAlt.toFixed(0)}°
-      ${w.moonUp ? '<span class="warn">· Moon up part of the time</span>' : '· no Moon'}</div></div>`).join('')
-    : '<div class="sub">Core not above the horizon in astronomical darkness tonight.</div>';
-  const nextNew = c.quarters.find((q) => q.name === 'New Moon');
-  html.push(card('Milky Way core tonight', 'var(--mw)', `
-    ${wins}
-    <dl class="kv" style="margin-top:6px">
-      <dt>Core now</dt><dd>${fmtAlt(c.gc.alt)} · ${fmtAz(c.gc.az)}</dd>
-      <dt>Arch top now</dt><dd>${fmtAlt(c.arch.alt)} · ${fmtAz(c.arch.az)}</dd>
-      <dt>Moonlight</dt><dd>${(c.moonI.illum * 100).toFixed(0)}% lit${c.moon.alt > 0 ? ', up' : ', down'}</dd>
-      ${nextNew ? `<dt>Next new Moon</dt><dd>${DateTime.fromJSDate(nextNew.date, { zone: state.zone }).toFormat('d LLL')}</dd>` : ''}
-    </dl>`));
+  const top = [mwCard(c), lightCard(c)];
+  const rest = [];
 
   if (state.black) {
     const d = geo.distance(state.red, state.black);
@@ -526,42 +608,46 @@ function renderPanels() {
     const ang = geo.elevationAngle(h1, h2, d);
     const moonW = d * Math.tan(c.moonI.diamDeg * Math.PI / 180);
     const sunW = d * Math.tan(astro.SUN_DIAM_DEG * Math.PI / 180);
-    html.push(card('Camera → subject', '#fff', `
+    rest.push(card('Camera → subject', '#fff', `
       <dl class="kv">
         <dt>Distance</dt><dd>${geo.fmtDist(d)}</dd>
-        <dt>Azimuth</dt><dd>${fmtAz(az)}</dd>
-        <dt>Subject top at</dt><dd>${ang.toFixed(2)}° altitude</dd>
+        <dt>Direction</dt><dd>${fmtAz(az)}</dd>
+        <dt>Subject top at</dt><dd>${ang.toFixed(2)}° up</dd>
         <dt>Moon width there</dt><dd>${geo.fmtDist(moonW)}</dd>
-        <dt>Sun width there</dt><dd>${geo.fmtDist(sunW)}</dd>
       </dl>
+      <details class="more"><summary>Heights and line of sight (rough)</summary>
       ${losHtml()}
       <label><span>Camera ground elevation (m)${state.hRed.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hRedG" value="${state.hRed.ground}" inputmode="decimal"></label>
       <label>Camera height above ground (m) <input type="number" id="hRedO" value="${state.hRed.offset}" inputmode="decimal"></label>
       <label><span>Subject ground elevation (m)${state.hBlack.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hBlackG" value="${state.hBlack.ground}" inputmode="decimal"></label>
       <label><span>Subject height above its ground (m)<small>e.g. a building or tree</small></span> <input type="number" id="hBlackO" value="${state.hBlack.offset}" inputmode="decimal"></label>
-      <div class="row"><button id="alignBtn" class="primary">Find Moon/Sun over subject</button><button id="clearBlack">Remove</button></div>`));
+      <div class="sub">Sun width there: ${geo.fmtDist(sunW)}</div>
+      </details>
+      <div class="row"><button id="alignBtn" class="primary">Find Moon/Sun over subject</button><button id="clearBlack">Remove</button></div>`,
+      { id: 'subject', summary: `${geo.fmtDist(d)} away · ${geo.compass(az)}` }));
   } else {
-    html.push(card('Camera → subject', '#fff', `<div class="sub">Switch “Tap places” to Subject and tap the map to place the Black Pin. You'll get distance, direction, the angle to the subject's top, and a search for when the Sun or Moon lines up with it.</div>`));
+    rest.push(card('Camera → subject', '#fff', `<div class="sub">Switch “Tap places” to Subject and tap the map to place the Black Pin. You'll get distance, direction, the angle to the subject's top, and a search for when the Sun or Moon lines up with it.</div>`,
+      { id: 'subject', summary: 'No subject placed' }));
   }
 
+  rest.push(weatherCard(c));
+  rest.push(skyui.card(c, card));
+  rest.push(showerCard(c));
+  rest.push(eclipseCard(c));
+  rest.push(planetCard(c));
   const sh = astro.shadow(state.shadowH, c.sun);
-  html.push(card('Shadow length', '#888', `
-    <label>Object height (m) <input type="number" id="shH" value="${state.shadowH}" inputmode="decimal"></label>
-    ${sh ? `<div class="big">${geo.fmtDist(sh.length)}</div><div class="sub">pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon.</div>'}`));
+  rest.push(card('Moon phases and shadows', 'var(--moon)', `
+    <dl class="kv">${c.quarters.map((q) => `<dt>${q.name}</dt><dd>${DateTime.fromJSDate(q.date, { zone: state.zone }).toFormat('ccc d LLL, HH:mm')}</dd>`).join('')}</dl>
+    <label>Shadow of an object (m high) <input type="number" id="shH" value="${state.shadowH}" inputmode="decimal"></label>
+    ${sh ? `<div class="sub">Shadow ${geo.fmtDist(sh.length)} long, pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon: no shadow.</div>'}`,
+    { id: 'phases', summary: `Next: ${c.quarters[0].name} ${DateTime.fromJSDate(c.quarters[0].date, { zone: state.zone }).toFormat('d LLL')}` }));
 
-  html.push(skyui.card(c));
-  html.push(weatherCard(c));
-  html.push(eclipseCard(c));
-  html.push(showerCard(c));
-  html.push(planetCard(c));
-  html.push(card('Sky darkness', '#6a5acd', `
-    <div class="sub">Turn on “Night lights” in Layers to see NASA's VIIRS Black Marble map of artificial light. For modelled sky brightness (SQM and Bortle) at this spot:</div>
-    <div class="row"><a class="btnlink" href="https://lightpollutionmap.app/?lat=${state.red.lat.toFixed(4)}&lng=${state.red.lon.toFixed(4)}&zoom=9" target="_blank" rel="noopener">Open lightpollutionmap.app here</a></div>`));
-  html.push(card('Moon phases ahead', 'var(--moon)', `<dl class="kv">${c.quarters.map((q) =>
-    `<dt>${q.name}</dt><dd>${DateTime.fromJSDate(q.date, { zone: state.zone }).toFormat('ccc d LLL, HH:mm')}</dd>`).join('')}</dl>`));
-
-  $('dyn').innerHTML = html.join('');
+  $('dynTop').innerHTML = top.join('');
+  $('dyn').innerHTML = rest.join('');
   bindPanelInputs();
+  bindFolds();
+  drawMwStrip();
+  drawLightStrip();
   drawProfile();
 }
 
@@ -582,10 +668,12 @@ function eclipseCard(c) {
     <div class="sub">Moon at peak: ${fmtAlt(e.peakAlt)}</div>` : ''}</div>`).join('');
   const globHtml = glob.map((e) => `<div class="win"><b>${dt(e.peak)}</b> · ${e.kind}, greatest at ${e.lat.toFixed(1)}°, ${e.lon.toFixed(1)}°
     <div class="chips"><button class="chip" data-go-pin="${e.lat},${e.lon},${e.peak.getTime()}">Move camera there</button></div></div>`).join('');
+  const firstE = [...sol.map((e) => ({ t: e.peak.t, n: `${e.kind} solar` })), ...lun.filter((e) => e.anyVisible).map((e) => ({ t: e.peak, n: `${e.kind} lunar` }))].sort((a, b) => a.t - b.t)[0];
   return card('Eclipses', '#f5f5f5', `
     <div class="sub">Solar, seen from the camera pin</div>${solHtml}
     <div class="sub" style="margin-top:8px">Lunar</div>${lunHtml}
-    <div class="sub" style="margin-top:8px">Total and annular eclipses worldwide</div>${globHtml}`);
+    <div class="sub" style="margin-top:8px">Total and annular eclipses worldwide</div>${globHtml}`,
+    { id: 'eclipse', summary: firstE ? `Next here: ${firstE.n}, ${dt(firstE.t)}` : 'None visible here soon' });
 }
 
 // ---------- Night sky panels ----------
@@ -594,7 +682,7 @@ function weatherCard(c) {
   if (!w) {
     const msg = state.wxErr ? 'Weather forecast is unavailable right now.'
       : state.wx ? 'Forecasts cover the past day and the next 16 days. Pick a date in that range.' : 'Loading forecast…';
-    return card('Weather', '#9aa4b2', `<div class="sub">${msg}</div>`);
+    return card('Weather', '#9aa4b2', `<div class="sub">${msg}</div>`, { id: 'weather', summary: state.wxErr ? 'Unavailable' : state.wx ? 'Outside forecast range' : 'Loading…' });
   }
   const dewRisk = w.temp - w.dew < 2.5;
   const clear = w.cloud <= 20 ? 'Clear' : w.cloud <= 50 ? 'Partly cloudy' : w.cloud <= 85 ? 'Mostly cloudy' : 'Overcast';
@@ -607,7 +695,8 @@ function weatherCard(c) {
       <dt>Wind</dt><dd>${Math.round(w.wind)} km/h</dd>
       <dt>Visibility</dt><dd>${w.vis != null ? geo.fmtDist(w.vis) : '—'}</dd>
       <dt>Chance of rain</dt><dd>${w.rain ?? '—'}%</dd>
-    </dl><div class="sub" style="margin-top:4px">Forecast: Open-Meteo</div>`);
+    </dl><div class="sub" style="margin-top:4px">Forecast: Open-Meteo</div>`,
+    { id: 'weather', summary: `${Math.round(w.cloud)}% cloud · ${Math.round(w.temp)}°C${dewRisk ? ' · dew likely' : ''}` });
 }
 
 function showerCard(c) {
@@ -623,13 +712,15 @@ function showerCard(c) {
   }).join('');
   return card('Meteor showers', '#ff7ad9', `${rows || '<div class="sub">No major shower active on this date.</div>'}
     <div class="sub" style="margin-top:6px">Coming up: ${next.map((x) => `${x.name} ${d(x.peak)}`).join(' · ')}</div>
-    <div class="sub">Rates assume a perfectly dark sky; moonlight (${Math.round(c.moonI.illum * 100)}% lit) and light pollution cut them.</div>`);
+    <div class="sub">Rates assume a perfectly dark sky; moonlight (${Math.round(c.moonI.illum * 100)}% lit) and light pollution cut them.</div>`,
+    { id: 'meteor', summary: act.length ? `${act.map((x) => x.name).join(', ')} active` : next[0] ? `Next: ${next[0].name} ${d(next[0].peak)}` : '' });
 }
 
 function planetCard(c) {
   return card('Planets', '#e0c07a', `<dl class="kv">${c.planets.map((p) =>
     `<dt>${p.name}</dt><dd>${p.alt > 0 ? `${fmtAlt(p.alt)} ${geo.compass(p.az)}` : '<span class="sub">below horizon</span>'} · mag ${p.mag != null ? p.mag.toFixed(1) : '—'}</dd>`).join('')}</dl>
-    <div class="sub" style="margin-top:4px">${c.planets.filter((p) => p.alt > 0 && p.mag < 2).map((p) => `${p.name} in ${p.con}`).join(' · ') || 'No bright planets up right now.'}</div>`);
+    <div class="sub" style="margin-top:4px">${c.planets.filter((p) => p.alt > 0 && p.mag < 2).map((p) => `${p.name} in ${p.con}`).join(' · ') || 'No bright planets up right now.'}</div>`,
+    { id: 'planets', summary: c.planets.filter((p) => p.alt > 0 && p.mag < 2).map((p) => p.name).join(', ') + (c.planets.some((p) => p.alt > 0 && p.mag < 2) ? ' up now' : 'No bright planets up now') });
 }
 
 let wxSeq = 0;
@@ -713,7 +804,8 @@ async function updateTerrain(withHorizon = true) {
     } else state.los = null;
     refresh();
     const key = `${state.red.lat.toFixed(4)},${state.red.lon.toFixed(4)},${state.hRed.ground + state.hRed.offset}`;
-    if (withHorizon !== false && key !== horizonKey) {
+    // Terrain skyline turned off: free elevation data (30 m, includes trees/buildings noise) is too coarse to trust.
+    if (false && withHorizon !== false && key !== horizonKey) {
       state.horizon = null;
       const h = await terrain.horizon(state.red, state.hRed.ground + state.hRed.offset);
       if (seq !== terrainSeq) return;
@@ -737,6 +829,8 @@ function bindPanelInputs() {
     state.date = new Date(t); setRed({ lat: la, lon: lo }, true); syncTimeInputs();
     map.flyTo({ center: [lo, la], zoom: 6 });
   }));
+  $('panels').querySelectorAll('[data-go-time]').forEach((b) => (b.onclick = () => setDate(new Date(+b.dataset.goTime))));
+  const ac = $('aimCore'); if (ac) ac.onclick = () => { state.gear.aim = 'core'; persist(); refresh(); toast('Camera pointed at the Milky Way core'); };
   const os = $('dyn').querySelector('[data-open-sky]'); if (os) os.onclick = () => skyui.open();
   const al = $('alignBtn'); if (al) al.onclick = () => { openFind(); useBlackForFind(); };
   const cb = $('clearBlack'); if (cb) cb.onclick = () => { state.black = null; blackMk.remove(); refresh(); };
@@ -829,10 +923,11 @@ function drawChart() {
   const dot = (alt, color) => { g.fillStyle = color; g.beginPath(); g.arc(cx, Y(alt), 5, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1; g.stroke(); };
   dot(cache.moon.alt, '#9fd3ff'); dot(cache.sun.alt, '#ffb347');
   g.fillStyle = '#fff'; g.font = '600 12px system-ui';
-  g.fillText(fmtT(state.date), Math.min(cx + 6, W - 40), 14);
+  g.fillText(fmtT(state.date), cx > W - 60 ? cx - 42 : cx + 6, 14);
   const zl = 'UTC' + DateTime.fromJSDate(state.date, { zone: state.zone }).toFormat('ZZ');
   g.font = '11px system-ui'; g.fillStyle = '#ffffffb0';
-  g.fillText(zl, 6, 13);
+  const zw = g.measureText(zl).width;
+  if (Math.abs(cx - (W - zw - 6)) > zw + 50) g.fillText(zl, W - zw - 6, 13);
 }
 
 function initChart() {
@@ -1104,6 +1199,9 @@ function init() {
   $('mapType').onclick = () => setBase(state.base === 'sat' ? 'osm' : 'sat');
   syncLabels();
   $('btn3d').onclick = () => set3d(!state.view3d);
+  $('btnLight').onclick = () => { state.layers.lights = !state.layers.lights; syncLights(); persist(); };
+  map.on('load', syncLights);
+  $('btnLayers').addEventListener('click', () => { $('lpLink').innerHTML = `Modelled sky brightness (SQM/Bortle) for this spot: <a href="https://lightpollutionmap.app/?lat=${state.red.lat.toFixed(4)}&lng=${state.red.lon.toFixed(4)}&zoom=9" target="_blank" rel="noopener">open lightpollutionmap.app</a>`; });
   map.on('load', () => { if (state.view3d) set3d(true); });
   [['lySun', 'sun'], ['lyMoon', 'moon'], ['lyMw', 'mw'], ['lyBlack', 'black'], ['lyPaths', 'paths'], ['lyShadow', 'shadow'], ['lyMeteors', 'meteors'], ['lyLights', 'lights']].forEach(([id, k]) => {
     $(id).checked = state.layers[k];
@@ -1114,7 +1212,11 @@ function init() {
   if (state.hBlack.auto === undefined) state.hBlack.auto = true;
   updateTerrain();
   updateWeather();
-  window.addEventListener('hashchange', () => { if (readHash()) { setRed(state.red, true); syncTimeInputs(); } });
+  window.addEventListener('hashchange', () => {
+    if (!readHash()) return;
+    if (state.black) blackMk.setLngLat([state.black.lon, state.black.lat]);
+    setRed(state.red, true); syncTimeInputs(); updateTerrain();
+  });
   refresh();
 }
 

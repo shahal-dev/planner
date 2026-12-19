@@ -1,10 +1,10 @@
 // Offline support: app files are cached; map and terrain tiles you've viewed are kept for offline use.
-const APP = 'pp-app-v2';
+const APP = 'pp-app-v3';
 const TILES = 'pp-tiles-v1';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'data/dso.json',
   'js/app.js', 'js/astro.js', 'js/geo.js', 'js/camera.js', 'js/gear.js', 'js/terrain.js', 'js/night.js',
-  'js/eclipse.js', 'js/deepsky.js', 'js/skyui.js', 'js/ar.js', 'js/calendar.js', 'js/view3d.js',
+  'js/eclipse.js', 'js/deepsky.js', 'js/skyui.js', 'js/ar.js', 'js/calendar.js', 'js/view3d.js', 'js/milkyway.js',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/astronomy.browser.min.js', 'vendor/luxon.min.js', 'vendor/tz-lookup.js',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];

@@ -106,12 +106,13 @@ function drawCurve(o, d) {
   g.fillText(`${minA}°`, 4, Y(minA) - 3);
 }
 
-export function card(c) {
+export function card(c, cardFn) {
   if (!ds.get(0)) return '';
   const d = ds.tonight(c.obs, c.ds, 30);
   const top = d.list.slice().sort((a, b) => b.score - a.score).slice(0, 5);
-  return `<section class="card"><h3><span class="sw" style="background:#c39bff"></span>Deep sky tonight</h3>
+  return cardFn('Deep sky tonight', '#c39bff', `
     <div class="sub">Dark ${ctx.fmtT(d.win.start)}–${ctx.fmtT(d.win.end)} · Moon ${Math.round(d.illum * 100)}% lit</div>
     <dl class="kv" style="margin-top:4px">${top.map((r) => `<dt>${esc(r.o.label)}${r.o.common ? ' ' + esc(r.o.common) : ''}</dt><dd>${r.hours.toFixed(1)} h above 30°</dd>`).join('')}</dl>
-    <div class="row"><button type="button" class="primary grow" data-open-sky>Open target planner</button></div></section>`;
+    <div class="row"><button type="button" class="primary grow" data-open-sky>Open target planner</button></div>`,
+    { id: 'deep', summary: `Best: ${top.slice(0, 3).map((r) => esc(r.o.label)).join(', ')}` });
 }

@@ -4,6 +4,7 @@ import * as geo from './geo.js';
 import * as astro from './astro.js';
 import { horizonAt } from './terrain.js';
 import * as deepsky from './deepsky.js';
+import * as milkyway from './milkyway.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,6 +39,7 @@ export function aim() {
   let az = s.aimAz, alt = s.aimAlt;
   if (s.aim === 'sun') { az = c.sun.az; alt = c.sun.alt; }
   else if (s.aim === 'moon') { az = c.moon.az; alt = c.moon.alt; }
+  else if (s.aim === 'core') { az = c.gc.az; alt = Math.max(c.gc.alt, 5); }
   else if (s.aim === 'target') {
     const o = target();
     if (o) { const p = astro.fixedPos(o.ra / 15, o.dec, st.date, c.obs); az = p.az; alt = p.alt; }
@@ -93,11 +95,11 @@ export function renderCard() {
       <button data-or="portrait" class="${s.orient === 'portrait' ? 'on' : ''}">Portrait</button>
     </div>
     <label>Point camera at <select id="gAim">
-      ${[['subject', 'Subject (Black Pin)'], ['moon', 'Moon'], ['sun', 'Sun'], ['target', 'Deep-sky target'], ['manual', 'Direction I set']].map(([v, t]) => `<option value="${v}" ${s.aim === v ? 'selected' : ''}>${t}</option>`).join('')}
+      ${[['subject', 'Subject (Black Pin)'], ['core', 'Milky Way core'], ['moon', 'Moon'], ['sun', 'Sun'], ['target', 'Deep-sky target'], ['manual', 'Direction I set']].map(([v, t]) => `<option value="${v}" ${s.aim === v ? 'selected' : ''}>${t}</option>`).join('')}
     </select></label>
     <div id="gManual" ${s.aim === 'manual' ? '' : 'hidden'}><label>Azimuth ° <input id="gAz" type="number" step="0.5" value="${s.aimAz}" inputmode="decimal"></label></div>
     ${s.aim === 'target' ? `<p class="sub">${target() ? esc(deepsky.title(target())) : 'Pick a target in Deep sky.'}</p>` : ''}
-    <div id="gTiltRow" ${['sun', 'moon', 'target'].includes(s.aim) ? 'hidden' : ''}>
+    <div id="gTiltRow" ${['sun', 'moon', 'target', 'core'].includes(s.aim) ? 'hidden' : ''}>
       <label>Tilt ° (frame centre) <input id="gAlt" type="number" step="0.5" value="${s.aimAlt}" inputmode="decimal"></label>
       <label class="chk"><input type="checkbox" id="gAuto" ${s.autoTilt ? 'checked' : ''}> Auto-tilt to the subject</label>
     </div>
@@ -201,7 +203,7 @@ function bindCard() {
 function renderSummary() {
   const s = g(), o = optics(), c = ctx.cache, el = $('camSum');
   if (!el) return;
-  const aimTxt = { subject: 'the subject', moon: 'the Moon', sun: 'the Sun', manual: 'a set direction', target: target() ? target().label : 'a deep-sky target' }[s.aim];
+  const aimTxt = { subject: 'the subject', core: 'the Milky Way core', moon: 'the Moon', sun: 'the Sun', manual: 'a set direction', target: target() ? target().label : 'a deep-sky target' }[s.aim];
   const moonPct = c.moonI ? c.moonI.diamDeg / o.hfov * 100 : 0;
   el.innerHTML = `
     <h3><span class="sw" style="background:#ff3b3b"></span>Camera</h3>
@@ -326,25 +328,11 @@ export function drawViewfinder() {
   grad.addColorStop(0, top); grad.addColorStop(1, low);
   x.fillStyle = grad; x.fillRect(0, 0, W, H);
 
-  // Milky Way band at night
-  if (c.sun.alt < -12) {
-    x.save(); x.globalAlpha = 0.18; x.strokeStyle = '#d9d2ff'; x.lineCap = 'round';
-    for (const wdt of [W * 0.12, W * 0.06]) {
-      x.lineWidth = wdt; x.beginPath(); let pen = false;
-      for (let l = 0; l <= 360; l += 2) {
-        const gp = astro.galacticPos(l, 0, ctx.state.date, c.obs);
-        const p = gp.alt > -5 ? P(gp.az, gp.alt) : null;
-        if (p && Math.abs(p[0] - W / 2) < W * 3) { pen ? x.lineTo(...p) : x.moveTo(...p); pen = true; } else pen = false;
-      }
-      x.stroke();
-    }
-    x.restore();
-    const gc = P(c.gc.az, c.gc.alt);
-    if (gc && c.gc.alt > 0) {
-      const rg = x.createRadialGradient(gc[0], gc[1], 0, gc[0], gc[1], W * 0.12);
-      rg.addColorStop(0, '#f3e6ffcc'); rg.addColorStop(1, '#f3e6ff00');
-      x.fillStyle = rg; x.beginPath(); x.arc(gc[0], gc[1], W * 0.12, 0, 7); x.fill();
-    }
+  // Milky Way band (true scale for the lens)
+  const gcq = milkyway.draw(x, P, P.pxPerDeg, ctx.state.date, c.obs, { sunAlt: c.sun.alt, moonAlt: c.moon.alt, moonIllum: c.moonI.illum }, W, H);
+  if (gcq && c.sun.alt < -12) {
+    x.fillStyle = '#e8dcff'; x.font = '600 10.5px system-ui'; x.textBaseline = 'middle';
+    x.fillText('Milky Way core', gcq[0] + 8, gcq[1]);
   }
 
   // Sun
@@ -393,9 +381,8 @@ export function drawViewfinder() {
   x.fillStyle = '#16170f';
   x.beginPath();
   let first = true;
-  const HZ = ctx.state.horizon;
   for (let a = azRange[0]; a <= azRange[1]; a += 0.5) {
-    const p = P(a, horizonAt(HZ, a)); if (!p) continue;
+    const p = P(a, 0); if (!p) continue;
     first ? x.moveTo(p[0], p[1]) : x.lineTo(p[0], p[1]); first = false;
   }
   x.lineTo(W + 10, H + 10); x.lineTo(-10, H + 10); x.closePath(); x.fill();

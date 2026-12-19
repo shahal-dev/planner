@@ -125,7 +125,7 @@ function draw() {
     poly(pts, alt === 0 ? '#ffffffcc' : '#ffffff30', alt === 0 ? 2 : 1);
   }
   const HZ = ctx.state.horizon;
-  if (HZ) { const pts = []; for (let az = az0 - 90; az <= az0 + 90; az += 1) pts.push({ az, alt: horizonAt(HZ, az) }); poly(pts, '#7be07b', 1.5, [5, 4]); }
+  if (false && HZ) { const pts = []; for (let az = az0 - 90; az <= az0 + 90; az += 1) pts.push({ az, alt: horizonAt(HZ, az) }); poly(pts, '#7be07b', 1.5, [5, 4]); }
   g.font = '600 13px system-ui'; g.fillStyle = '#fff'; g.textAlign = 'center';
   ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((n, i) => { const q = P(i * 45, 0); if (q) g.fillText(n, q[0], q[1] + 18); });
   // paths with hour labels
