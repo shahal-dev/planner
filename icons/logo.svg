@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1840"/><stop offset="1" stop-color="#05060f"/>
+    </linearGradient>
+    <linearGradient id="pin" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#3a2f8f"/><stop offset="0.55" stop-color="#1a1650"/><stop offset="1" stop-color="#0b0a24"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#c39bff" stop-opacity="0"/><stop offset="0.5" stop-color="#e6d6ff" stop-opacity="0.75"/><stop offset="1" stop-color="#c39bff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe7a3" stop-opacity="0.9"/><stop offset="1" stop-color="#ff9f0a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.25"/>
+    </linearGradient>
+    <clipPath id="pinclip"><path d="M256 66c-86 0-150 64-150 148 0 104 118 210 150 236 32-26 150-132 150-236 0-84-64-148-150-148z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g fill="#fff" opacity="0.7">
+    <circle cx="86" cy="110" r="3"/><circle cx="430" cy="96" r="2.5"/><circle cx="448" cy="300" r="2"/><circle cx="70" cy="330" r="2"/><circle cx="120" cy="440" r="2.5"/><circle cx="400" cy="440" r="2"/>
+  </g>
+  <path d="M256 66c-86 0-150 64-150 148 0 104 118 210 150 236 32-26 150-132 150-236 0-84-64-148-150-148z" fill="url(#pin)"/>
+  <g clip-path="url(#pinclip)">
+    <path d="M60 330 C170 250 300 170 460 70" stroke="url(#band)" stroke-width="70" fill="none" stroke-linecap="round" opacity="0.55"/>
+    <path d="M60 330 C170 250 300 170 460 70" stroke="#fff" stroke-width="8" fill="none" opacity="0.18"/>
+    <circle cx="256" cy="212" r="86" fill="url(#glow)"/>
+  </g>
+  <path d="M256 128 C264 186 282 204 340 212 C282 220 264 238 256 296 C248 238 230 220 172 212 C230 204 248 186 256 128Z" fill="#fff8e1"/>
+  <path d="M256 66c-86 0-150 64-150 148 0 104 118 210 150 236 32-26 150-132 150-236 0-84-64-148-150-148z" fill="none" stroke="url(#rim)" stroke-width="6"/>
+</svg>

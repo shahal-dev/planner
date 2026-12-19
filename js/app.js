@@ -1344,6 +1344,13 @@ function init() {
   account.init({ toast, onChange: (keys) => { if (keys.includes('plans') && $('dlgPlans').open) renderPlans(); } });
 
   initDock();
+  // Start screen: at least ~1.3 s from page start, gone once the map has drawn (or after 4 s).
+  const hideSplash = () => {
+    const el = $('splash'); if (!el || el.classList.contains('out')) return;
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 550); }, Math.max(0, 1300 - performance.now()));
+  };
+  map.once('load', hideSplash);
+  setTimeout(hideSplash, 4000);
   const setKey = (open) => { $('legend').hidden = !open; $('btnKey').setAttribute('aria-expanded', open); $('btnKey').classList.toggle('on', open); };
   $('btnKey').onclick = (e) => { e.stopPropagation(); setKey($('legend').hidden); };
   $('legendClose').onclick = () => setKey(false);
