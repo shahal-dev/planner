@@ -45,7 +45,7 @@
     <button id="btnFind"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Find</span></button>
     <button id="btnLayers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></svg><span>Layers</span></button>
     <button id="btnPlans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Plans</span></button>
-    <button id="btnShare"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg><span>Share</span></button>
+    <button id="btnCoffee" title="Buy me a coffee, and who made Starpin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3.5c0 1 1 1.2 1 2.2M12 3.5c0 1 1 1.2 1 2.2"/></svg><span>Coffee</span></button>
   </nav>
 </header>
 
@@ -242,7 +242,8 @@
     <h2>Plans</h2>
     <div class="row"><input id="planName" placeholder="Name this plan"><button type="button" id="planSave" class="primary">Save</button></div>
     <ul id="planList" class="planlist"></ul>
-    <p class="hint">Plans are saved in this browser. Sign in (person icon at the top) to keep them in your account on all your devices. Use Share to send one.</p>
+    <p class="hint">Plans are saved in this browser. Sign in (person icon at the top) to keep them in your account on all your devices. Use "Copy link" to send one.</p>
+    <div class="row"><button type="button" id="btnShare">Copy link to this plan</button></div>
     <div class="row"><button type="button" id="expIcs">Add to calendar (.ics)</button><button type="button" id="expKml">Google Earth (.kml)</button></div>
     <div class="row end"><button value="close">Close</button></div>
   </form>
@@ -254,6 +255,40 @@
     <div id="acctBody"></div>
     <div class="row end"><button value="close">Close</button></div>
   </form>
+</dialog>
+
+<dialog id="dlgCoffee" class="dlg">
+  <div class="dlghead"><h2>Buy me a coffee</h2><button id="coffeeClose" class="primary">Done</button></div>
+  <div class="about-who">
+    <img src="icons/logo.svg" alt="" class="about-logo">
+    <div><b>Starpin</b><span>Free, for everyone who shoots the night sky.</span></div>
+  </div>
+  <p>Starpin was dreamed up, designed and built by <b>Md. Shahadat Hossain Shahal</b>. If it helped you catch the Milky Way, a coffee keeps it free and growing.</p>
+  <section class="coffee">
+    <div class="coffee-head"><span class="bk">bKash</span><span>Send Money (personal)</span></div>
+    <div class="coffee-body">
+      <img src="icons/bkash-qr.svg" alt="QR code holding the bKash number 01877585773" class="qr">
+      <div class="coffee-num">
+        <span class="sub">bKash number</span>
+        <b id="bkNum">01877585773</b>
+        <button type="button" id="bkCopy">Copy number</button>
+      </div>
+    </div>
+    <ol class="steps">
+      <li>Open the bKash app and tap <b>Send Money</b>.</li>
+      <li>Enter <b>01877585773</b> (or scan the code with your camera to copy it).</li>
+      <li>Any amount is a lovely coffee. Thank you!</li>
+    </ol>
+  </section>
+  <fieldset class="about-list">
+    <legend>Made by</legend>
+    <div class="about-row"><span>Idea, design and development</span><b>Md. Shahadat Hossain Shahal</b></div>
+    <a class="about-row" id="aboutMail" href="mailto:shahadatw6@gmail.com"><span>Email</span><b>shahadatw6@gmail.com</b></a>
+    <a class="about-row" id="aboutYt" target="_blank" rel="noopener"><span>YouTube</span><b>Project Quasar</b></a>
+  </fieldset>
+  <details class="about-credits"><summary>Data and open-source credits</summary>
+    <p class="hint">Sun, Moon and planets: Astronomy Engine. Maps: Esri World Imagery, OpenStreetMap, OpenTopoMap, OpenFreeMap. Night lights: NASA Black Marble (GIBS). Terrain: AWS Terrain Tiles. Weather: Open-Meteo. Deep-sky catalogue: OpenNGC (CC BY-SA 4.0). 3D: CesiumJS and Cesium ion. Map engine: MapLibre GL JS. Design: apple-liquid-glass skill (MIT).</p>
+  </details>
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>

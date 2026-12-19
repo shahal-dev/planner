@@ -548,3 +548,26 @@ button.google svg { width: 18px; height: 18px; }
 .splash-credit .yt svg path { fill: #fff; }
 .splash-credit .sep { opacity: .5; }
 @keyframes splashIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* ---------- coffee and credits ---------- */
+.about-who { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.about-who b { display: block; font-size: 17px; }
+.about-who span { color: var(--label-2); font-size: 13px; }
+.about-logo { width: 52px; height: 52px; border-radius: 14px; }
+.coffee { background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.06); border-radius: 20px; padding: 14px; margin: 12px 0; }
+.coffee-head { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--label-2); }
+.coffee-head .bk { background: #e2136e; color: #fff; font-weight: 700; padding: 3px 10px; border-radius: 999px; font-size: 13px; }
+.coffee-body { display: flex; gap: 14px; align-items: center; margin-top: 12px; }
+.coffee .qr { width: 128px; height: 128px; border-radius: 14px; background: #fff; padding: 6px; flex: none; }
+.coffee-num { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.coffee-num b { font-size: 22px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.coffee-num button { margin-top: 6px; border-radius: 999px; }
+.coffee .steps { margin: 12px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--label-2); display: grid; gap: 4px; }
+.coffee .steps b { color: var(--label); }
+.about-list { padding: 4px 14px !important; }
+.about-row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 0.5px solid var(--separator); color: var(--label); text-decoration: none; font-size: 14px; clear: both; }
+.about-list legend + .about-row { border-top: 0; }
+.about-row span { color: var(--label-2); }
+.about-row b { font-weight: 500; text-align: right; }
+a.about-row[href] b { color: var(--tint); }
+.about-credits summary { cursor: pointer; color: var(--label-2); font-size: 13px; padding: 4px 0; }

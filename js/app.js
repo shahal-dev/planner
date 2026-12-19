@@ -1379,6 +1379,16 @@ function init() {
       (p) => { setRed({ lat: p.coords.latitude, lon: p.coords.longitude }, true); if (p.coords.altitude != null) { state.hRed.ground = Math.round(p.coords.altitude); } },
       () => toast('Could not get your location.'), { enableHighAccuracy: true, timeout: 10000 });
   };
+  // Coffee and credits
+  const YOUTUBE_URL = '';   // Project Quasar channel link goes here
+  if (YOUTUBE_URL) $('aboutYt').href = YOUTUBE_URL; else $('aboutYt').removeAttribute('href');
+  $('btnCoffee').onclick = () => $('dlgCoffee').showModal();
+  $('coffeeClose').onclick = () => $('dlgCoffee').close();
+  $('bkCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText('01877585773'); toast('bKash number copied'); }
+    catch { prompt('bKash number', '01877585773'); }
+  };
+
   $('btnShare').onclick = async () => {
     const url = shareUrl();
     try { await navigator.clipboard.writeText(url); toast('Link copied'); }
