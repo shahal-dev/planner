@@ -1,6 +1,6 @@
 {
-  "name": "Photo planner",
-  "short_name": "Planner",
+  "name": "Starpin",
+  "short_name": "Starpin",
   "description": "Plan Sun, Moon, Milky Way and deep-sky photos on a map.",
   "start_url": "./",
   "scope": "./",

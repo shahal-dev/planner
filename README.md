@@ -1,6 +1,8 @@
-# Photo planner (working name)
+# Starpin
 
-A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map for any place and time. Version 0.1 covers the core of the PhotoPills Planner.
+Live at **https://starpin-app.vercel.app**
+
+Starpin is a free, browser-based photo planner: Sun, Moon and Milky Way positions on a map for any place and time. Version 0.1 covers the core of the PhotoPills Planner.
 
 ## What works in v0.1
 
@@ -37,7 +39,7 @@ A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map 
 No build step. Serve the folder with any static web server:
 
 ```bash
-cd photo-planner
+cd starpin
 python3 -m http.server 8080
 # open http://localhost:8080
 ```

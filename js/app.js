@@ -1191,13 +1191,13 @@ function initExports() {
     const c = cache, s = state.date, e = new Date(s.getTime() + 3600e3);
     const desc = [`Sun ${c.sun.alt.toFixed(1)}° az ${c.sun.az.toFixed(1)}°`, `Moon ${c.moon.alt.toFixed(1)}° az ${c.moon.az.toFixed(1)}° (${Math.round(c.moonI.illum * 100)}% lit)`,
       `Sunrise ${fmtT(c.sunRS.rise)}, sunset ${fmtT(c.sunRS.set)}`, shareUrl()].join('\\n');
-    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Photo planner//EN', 'BEGIN:VEVENT',
-      `UID:${Date.now()}@photo-planner`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(s)}`, `DTEND:${stamp(e)}`,
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Starpin//EN', 'BEGIN:VEVENT',
+      `UID:${Date.now()}@starpin`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(s)}`, `DTEND:${stamp(e)}`,
       `SUMMARY:${($('planName').value || 'Photo plan').replace(/[,;]/g, ' ')}`, `GEO:${state.red.lat.toFixed(6)};${state.red.lon.toFixed(6)}`,
       `LOCATION:${state.red.lat.toFixed(6)}\\, ${state.red.lon.toFixed(6)}`, `DESCRIPTION:${desc}`,
       'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'DESCRIPTION:Photo plan in 1 hour', 'END:VALARM',
       'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-    download('photo-plan.ics', 'text/calendar', ics);
+    download('starpin-plan.ics', 'text/calendar', ics);
   };
   $('expKml').onclick = () => {
     const c = cache, r = state.red, L = 3000;
@@ -1208,7 +1208,7 @@ ${pin('Camera', r)}${state.black ? pin('Subject', state.black) : ''}
 ${ln('Sunrise', c.sunRS.riseAz, 'ff3fd2ff')}${ln('Sunset', c.sunRS.setAz, 'ff1a6aff')}${ln('Moonrise', c.moonRS.riseAz, 'ffffe0b9')}${ln('Moonset', c.moonRS.setAz, 'ffd86f3d')}
 ${c.sun.alt > 0 ? ln('Sun now', c.sun.az, 'ff2f9bff') : ''}${c.moon.alt > 0 ? ln('Moon now', c.moon.az, 'ffffc07c') : ''}
 </Document></kml>`;
-    download('photo-plan.kml', 'application/vnd.google-earth.kml+xml', kml);
+    download('starpin-plan.kml', 'application/vnd.google-earth.kml+xml', kml);
   };
 }
 

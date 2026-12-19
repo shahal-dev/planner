@@ -5,7 +5,9 @@
 
 const CONFIG = {
   apiKey: 'AIzaSyD5y4tWFJyve6n3FLfMqFeGzYNKRtixi9w',
-  authDomain: 'attendance-d3fb5.firebaseapp.com',
+  // On the live site, sign-in runs through our own address (Vercel forwards /__/auth to Firebase),
+  // so Google's sign-in screen names starpin-app.vercel.app instead of the Firebase project.
+  authDomain: location.hostname === 'starpin-app.vercel.app' ? 'starpin-app.vercel.app' : 'attendance-d3fb5.firebaseapp.com',
   projectId: 'attendance-d3fb5',
   storageBucket: 'attendance-d3fb5.appspot.com',
   messagingSenderId: '548360962834',
