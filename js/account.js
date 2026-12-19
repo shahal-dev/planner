@@ -34,7 +34,7 @@ async function load() {
   fb = await import('../vendor/firebase.js');
   const app = fb.initializeApp(CONFIG);
   auth = fb.getAuth(app);
-  db = fb.getFirestore(app);
+  db = fb.getFirestore(app, 'planner');   // the project's Firestore database is named "planner"
   fb.onAuthStateChanged(auth, (u) => {
     user = u;
     if (u) { ls.set('syncUid-hint', '1'); sync(); } else ls.set('syncUid-hint', null);
