@@ -63,7 +63,14 @@ const fmtDT = (d) => DateTime.fromJSDate(d, { zone: state.zone }).toFormat('ccc 
 const fmtAz = (a) => a == null ? '' : `${a.toFixed(1)}° ${geo.compass(a)}`;
 const fmtTA = (d, a) => d ? `${fmtT(d)} · ${fmtAz(a)}` : 'none today';
 const fmtAlt = (a) => `${a.toFixed(1)}°`;
-const dayStart = () => DateTime.fromJSDate(state.date, { zone: state.zone }).startOf('day').toJSDate();
+// The app is built around the night: the time bar runs noon → noon, with midnight in the middle.
+// dayStart() is the noon that starts the night containing the chosen time.
+const dayStart = () => {
+  const dt = DateTime.fromJSDate(state.date, { zone: state.zone });
+  return (dt.hour < 12 ? dt.minus({ days: 1 }) : dt).set({ hour: 12, minute: 0, second: 0, millisecond: 0 }).toJSDate();
+};
+// Midnight at the start of the calendar day whose evening begins tonight's night.
+const nightDay = () => DateTime.fromJSDate(dayStart(), { zone: state.zone }).startOf('day').toJSDate();
 
 function toast(msg) {
   const t = $('toast');
@@ -325,6 +332,17 @@ function lineLength() {
 
 let cache = {};
 let hourLabels = [], labelKey = '';
+const namedLabels = {};
+function setLabel(key, lngLat, text, color) {
+  let m = namedLabels[key];
+  if (!lngLat) { if (m) { m.remove(); delete namedLabels[key]; } return; }
+  if (!m) {
+    const el = document.createElement('div'); el.className = 'hourlbl';
+    m = namedLabels[key] = new maplibregl.Marker({ element: el, anchor: 'left', offset: [8, 0] }).setLngLat(lngLat).addTo(map);
+  }
+  m.getElement().textContent = text; m.getElement().style.color = color;
+  m.setLngLat(lngLat);
+}
 let pathKey = '', pathCache = null;
 function drawLines() {
   if (!map || !map.getSource('lines')) return;
@@ -373,7 +391,36 @@ function drawLines() {
     };
     if (state.layers.sun) drawPath(c.paths.sun, 'sun', '#ffb347', true);
     if (state.layers.moon) drawPath(c.paths.moon, 'moon', '#9fd3ff', true);
-    if (state.layers.mw && c.sun.alt < 0) drawPath(c.paths.gc, 'gc', '#c39bff', false);
+    // Sky-dome rings: the pin is straight overhead, the outer ring is the horizon.
+    const ring = (alt) => { const pts = []; for (let az = 0; az <= 360; az += 6) { const q = geo.destination(r, az, R * (1 - alt / 90)); pts.push([q.lon, q.lat]); } return pts; };
+    [[0, 'horizon'], [30, '30° up'], [60, '60° up']].forEach(([alt, name], i) => {
+      feats.push({ type: 'Feature', properties: { color: '#ffffff', w: alt === 0 ? 1.5 : 1, dash: true }, geometry: { type: 'LineString', coordinates: ring(alt) } });
+      const q = geo.destination(r, 0, R * (1 - alt / 90));
+      setLabel('ring' + i, [q.lon, q.lat], name, '#ffffffb0');
+    });
+    // The Milky Way right now: the whole band across the sky (core half bright, faint half pale).
+    if (state.layers.mw && c.mwArc) {
+      let seg = [], segCore = null;
+      const flush = () => {
+        if (seg.length > 1) feats.push({ type: 'Feature', properties: { color: segCore ? '#c39bff' : '#8f86b8', w: segCore ? 7 : 4, dash: !segCore }, geometry: { type: 'LineString', coordinates: seg } });
+        seg = [];
+      };
+      c.mwArc.forEach((p) => {
+        const core = Math.abs(p.l) <= 90;
+        if (p.alt < 0) { flush(); segCore = null; return; }
+        if (segCore !== null && core !== segCore) { const last = seg[seg.length - 1]; flush(); if (last) seg.push(last); }
+        segCore = core;
+        const q = polar(p); seg.push([q.lon, q.lat]);
+      });
+      flush();
+      const g0 = c.gc, anti = c.mwArc.find((p) => Math.abs(p.l) === 180) || c.mwArc[0];
+      if (g0.alt > 0) {
+        const q = polar(g0);
+        dots.push({ type: 'Feature', properties: { color: '#f1e4ff', r: 8 }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } });
+        setLabel('core', [q.lon, q.lat], 'Milky Way core (brightest)', '#e8dcff');
+      } else setLabel('core', null);
+      if (anti.alt > 0) { const q = polar(anti); setLabel('tail', [q.lon, q.lat], 'faint side', '#b8b0d8'); } else setLabel('tail', null);
+    } else { setLabel('core', null); setLabel('tail', null); }
     // current positions as bigger dots
     const now = (p, color) => { if (p.alt > 0) { const q = polar(p); dots.push({ type: 'Feature', properties: { color, r: 7 }, geometry: { type: 'Point', coordinates: [q.lon, q.lat] } }); } };
     if (state.layers.sun) now(c.sun, '#ffd23f');
@@ -383,6 +430,7 @@ function drawLines() {
     c.showers.filter((x) => x.active && x.zhr >= 2 && x.rad.alt > 0).forEach((x) =>
       feats.push({ type: 'Feature', properties: { color: '#ff7ad9', w: 2, dash: true }, geometry: { type: 'LineString', coordinates: geo.line(r, x.rad.az, L * 0.9) } }));
   }
+  if (!(state.layers.paths && c.paths)) ['ring0', 'ring1', 'ring2', 'core', 'tail'].forEach((k) => setLabel(k, null));
   if (state.layers.shadow) {
     const sh = astro.shadow(state.shadowH, c.sun);
     if (sh) feats.push({ type: 'Feature', properties: { color: '#000000', w: 7, dash: false },
@@ -407,28 +455,30 @@ function drawLines() {
 let crossKey = '', crossCache = {}, dayKey = '', dayCache = {};
 function compute() {
   const obs = astro.observer(state.red.lat, state.red.lon, state.hRed.ground + state.hRed.offset);
-  const d = state.date, ds = dayStart();
+  const d = state.date, ds = dayStart(), nd = nightDay();
   // Things that depend only on the day and place are cached; positions are recomputed every time.
   const dk = `${ds.getTime()}|${state.red.lat.toFixed(4)},${state.red.lon.toFixed(4)}|${obs.height}`;
   if (dk !== dayKey) {
     dayCache = {
       sunRS: astro.riseSet('Sun', obs, ds), moonRS: astro.riseSet('Moon', obs, ds),
-      sunT: astro.sunTimes(obs, ds), gcWins: astro.gcWindows(obs, ds), quarters: astro.nextQuarters(ds, 4),
+      sunT: astro.sunTimes(obs, ds), gcWins: astro.gcWindows(obs, nd), quarters: astro.nextQuarters(ds, 4),
     };
     dayKey = dk;
   }
   const c = {
-    obs, ds, ...dayCache,
+    obs, ds: nd, w0: ds, ...dayCache,
     sun: astro.bodyPos('Sun', d, obs),
     moon: astro.bodyPos('Moon', d, obs),
     gc: astro.gcPos(d, obs),
     moonI: astro.moonInfo(d),
   };
   c.arch = astro.milkyWayArchTop(d, obs);
+  c.mwArc = [];
+  for (let l = -180; l <= 180; l += 3) c.mwArc.push({ l, ...astro.galacticPos((l + 360) % 360, 0, d, obs) });
   const pk = ds.getTime() + '|' + state.red.lat.toFixed(3) + ',' + state.red.lon.toFixed(3);
   if (pk !== pathKey) {
     const de = new Date(ds.getTime() + 864e5);
-    const night = new Date(ds.getTime() + 12 * 3600e3), nightEnd = new Date(night.getTime() + 864e5);
+    const night = ds, nightEnd = de;
     pathCache = {
       sun: astro.sample(ds, de, 10, (t) => astro.bodyPos('Sun', t, obs)),
       moon: astro.sample(ds, de, 10, (t) => astro.bodyPos('Moon', t, obs)),
@@ -502,6 +552,8 @@ function mwCard(c) {
   const summary = `<span class="badge ${nt.rating.cls}">${nt.rating.label}</span> ${b ? `${fmtT(b.start)}–${fmtT(b.end)}` : ''}`;
   return card('Milky Way tonight', 'var(--mw)', `
     <div class="mwhead"><span class="badge ${nt.rating.cls}">${nt.rating.label}</span><span class="sub">${nt.goodH.toFixed(1)} h of dark, moonless core sky</span></div>
+    <div class="domewrap"><canvas id="mwDome" class="dome" aria-label="The whole sky above you now, with the Milky Way"></canvas>
+      <div class="domecap"><b>The sky above you at ${fmtT(state.date)}</b><span>Centre = straight up, edge = horizon. North at the top, like the map.</span><span>Drag the time bar to watch the Milky Way turn.</span></div></div>
     <canvas id="mwStrip" class="strip" aria-label="Tonight: darkness, Moon and Milky Way core height"></canvas>
     <div class="legendrow"><i style="background:#c39bff"></i>core height <i style="background:#d6e3f5"></i>Moon up <i style="background:#0a0e1a;border:1px solid #444"></i>dark</div>
     <p class="mwbest">${bestTxt}</p>
@@ -515,7 +567,35 @@ function mwCard(c) {
       : '<span class="sub">None in the next 4 months from here.</span>'}</div>`, { id: 'mw', summary });
 }
 
+function drawMwDome() {
+  const cv = $('mwDome'); if (!cv || !cv.clientWidth) return;
+  const c = cache, S = cv.clientWidth, dpr = window.devicePixelRatio || 1;
+  cv.width = S * dpr; cv.height = S * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const R = S / 2 - 14, cx = S / 2, cy = S / 2;
+  const P = (az, alt) => {
+    if (alt < -1) return null;
+    const r = R * (1 - Math.max(alt, 0) / 90), a = az * Math.PI / 180;
+    return [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+  };
+  g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.clip();
+  g.fillStyle = skyColor(c.sun.alt); g.fillRect(0, 0, S, S);
+  milkyway.draw(g, P, R / 90, state.date, c.obs, { sunAlt: c.sun.alt, moonAlt: c.moon.alt, moonIllum: c.moonI.illum }, S, S);
+  g.restore();
+  g.strokeStyle = '#ffffff30'; g.lineWidth = 1;
+  [30, 60].forEach((a) => { g.beginPath(); g.arc(cx, cy, R * (1 - a / 90), 0, 7); g.stroke(); });
+  g.strokeStyle = '#ffffff90'; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
+  g.fillStyle = '#fff'; g.font = '600 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, az]) => { const a = az * Math.PI / 180; g.fillText(t, cx + (R + 8) * Math.sin(a), cy - (R + 8) * Math.cos(a)); });
+  const body = (p, color, rad, label) => { const q = P(p.az, p.alt); if (!q || p.alt < 0) return; g.fillStyle = color; g.beginPath(); g.arc(q[0], q[1], rad, 0, 7); g.fill(); g.font = '10px system-ui'; g.fillText(label, q[0], q[1] + rad + 7); };
+  if (c.gc.alt > 0) body(c.gc, '#f3e8ff', 3.5, 'core');
+  body(c.moon, '#e9eef5', 5, 'Moon');
+  body(c.sun, '#ffd23f', 6, 'Sun');
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+}
+
 function drawMwStrip() {
+  drawMwDome();
   const cv = $('mwStrip'); if (!cv || !cv.clientWidth) return;
   const c = cache, nt = milkyway.night(c.obs, c.ds);
   // Show from sunset −1 h to sunrise +1 h.
@@ -547,11 +627,12 @@ function lightCard(c) {
   const t = c.sunT, now = astro.lightLabel(c.sun.alt);
   const span = (a, b) => `${fmtT(a)}–${fmtT(b)}`;
   const summary = `${now} · sunrise ${fmtT(c.sunRS.rise)} · sunset ${fmtT(c.sunRS.set)}`;
-  return card('Light today', 'var(--sunrise)', `
+  return card('Light tonight', 'var(--sunrise)', `
     <canvas id="lightStrip" class="strip" aria-label="Today's light: night, twilight, blue hour, golden hour and day"></canvas>
     <div class="legendrow"><i style="background:#c9772d"></i>golden <i style="background:#2b55a0"></i>blue <i style="background:#1d2f5a"></i>twilight <i style="background:#0a0e1a;border:1px solid #444"></i>night <i style="background:#d6e3f5"></i>Moon up</div>
     <div class="lightnow"><span class="light">${now}</span> Sun ${fmtAlt(c.sun.alt)} ${geo.compass(c.sun.az)} · ${moonSvg(c.moonI.angle, 18)} Moon ${Math.round(c.moonI.illum * 100)}% ${c.moon.alt > 0 ? `up ${fmtAlt(c.moon.alt)} ${geo.compass(c.moon.az)}` : 'down'}</div>
-    <div class="sub">Evening golden hour ${span(t.goldenPmStart, t.bluePmStart)} · blue hour ${span(t.bluePmStart, t.civilDusk)}</div>
+    <div class="sub">This evening: golden ${span(t.goldenPmStart, t.bluePmStart)}, blue ${span(t.bluePmStart, t.civilDusk)} · dark from ${fmtT(t.astroDusk)}</div>
+    <div class="sub">Tomorrow morning: dark until ${fmtT(t.astroDawn)}, blue ${span(t.civilDawn, t.blueAmEnd)}, golden ${span(t.blueAmEnd, t.goldenAmEnd)}</div>
     <details class="more"><summary>Exact times</summary>
       <dl class="kv">
         <dt>Sunrise</dt><dd>${fmtTA(c.sunRS.rise, c.sunRS.riseAz)}</dd>
@@ -857,7 +938,7 @@ function buildCurve() {
   if (key === dayCurveKey) return;
   const de = DateTime.fromJSDate(ds, { zone: state.zone }).plus({ days: 1 }).toJSDate();
   const obs = cache.obs;
-  dayCurve = { ds, de, pts: astro.sample(ds, de, 10, (d) => ({ s: astro.bodyPos('Sun', d, obs).alt, m: astro.bodyPos('Moon', d, obs).alt })) };
+  dayCurve = { ds, de, pts: astro.sample(ds, de, 10, (d) => ({ s: astro.bodyPos('Sun', d, obs).alt, m: astro.bodyPos('Moon', d, obs).alt, g: astro.gcPos(d, obs).alt })) };
   dayCurveKey = key;
 }
 
@@ -905,29 +986,56 @@ function drawChart() {
   // hours
   g.fillStyle = '#ffffffaa'; g.font = '11px system-ui';
   for (let h = 0; h <= 24; h += 3) {
-    const t = DateTime.fromJSDate(ds, { zone: state.zone }).plus({ hours: h }).toJSDate();
-    const x = X(t);
+    const tt = DateTime.fromJSDate(ds, { zone: state.zone }).plus({ hours: h });
+    const x = X(tt.toJSDate());
     g.fillRect(x, H - 5, 1, 5);
-    if (h > 0 && h < 24) g.fillText(String(h).padStart(2, '0'), x + 2, H - 7);
+    if (h > 0 && h < 24) g.fillText(tt.toFormat('HH'), x + 2, H - 7);
   }
   const curve = (key, color, w) => {
     g.strokeStyle = color; g.lineWidth = w; g.beginPath();
     pts.forEach((p, i) => { const x = X(p.t), y = Y(p[key]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
     g.stroke();
   };
+  // Milky Way core height: drawn only while it is up and the sky is dark enough to matter.
+  g.strokeStyle = '#c39bff'; g.lineWidth = 2.5; g.setLineDash([]);
+  g.beginPath(); let pen = false;
+  pts.forEach((p) => { if (p.g > 0 && p.s < -12) { const x = X(p.t), y = Y(p.g); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; } else pen = false; });
+  g.stroke();
   curve('m', '#9fd3ff', 2);
   curve('s', '#ffb347', 2.5);
+  g.fillStyle = '#ffffff70'; g.font = '10px system-ui'; g.fillText('horizon', 4, Y(0) - 3);
+  // midnight marker
+  const mid = DateTime.fromJSDate(ds, { zone: state.zone }).plus({ hours: 12 }).toJSDate();
+  g.fillStyle = '#ffffff40'; g.fillRect(X(mid), 0, 1, H);
   // cursor
   const cx = X(state.date);
   g.fillStyle = '#fff'; g.fillRect(cx - 1, 0, 2, H);
   const dot = (alt, color) => { g.fillStyle = color; g.beginPath(); g.arc(cx, Y(alt), 5, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1; g.stroke(); };
   dot(cache.moon.alt, '#9fd3ff'); dot(cache.sun.alt, '#ffb347');
+  if (cache.gc.alt > 0 && cache.sun.alt < -12) dot(cache.gc.alt, '#c39bff');
+  // name the dots so the curves explain themselves
+  g.font = '600 10.5px system-ui';
+  // Labels next to the dots, pushed apart so they never overlap.
+  const tags = [[cache.sun.alt, 'Sun', '#ffb347'], [cache.moon.alt, 'Moon', '#9fd3ff']];
+  if (cache.gc.alt > 0 && cache.sun.alt < -12) tags.push([cache.gc.alt, 'Milky Way', '#c39bff']);
+  const placed = tags.map(([alt, txt, color]) => ({ y: Math.max(26, Math.min(H - 14, Y(alt) + 4)), txt, color })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < placed.length; i++) if (placed[i].y - placed[i - 1].y < 12) placed[i].y = placed[i - 1].y + 12;
+  const over = placed.length ? placed[placed.length - 1].y - (H - 14) : 0;
+  if (over > 0) placed.forEach((p) => (p.y -= over));
+  placed.forEach((p) => {
+    const tw = g.measureText(p.txt).width, tx = cx > W - 80 ? cx - 10 - tw : cx + 10;
+    g.fillStyle = '#000000a0'; g.fillRect(tx - 2, p.y - 10, tw + 4, 13);
+    g.fillStyle = p.color; g.fillText(p.txt, tx, p.y);
+  });
   g.fillStyle = '#fff'; g.font = '600 12px system-ui';
   g.fillText(fmtT(state.date), cx > W - 60 ? cx - 42 : cx + 6, 14);
   const zl = 'UTC' + DateTime.fromJSDate(state.date, { zone: state.zone }).toFormat('ZZ');
   g.font = '11px system-ui'; g.fillStyle = '#ffffffb0';
   const zw = g.measureText(zl).width;
   if (Math.abs(cx - (W - zw - 6)) > zw + 50) g.fillText(zl, W - zw - 6, 13);
+  const nightLbl = `Night of ${DateTime.fromJSDate(ds, { zone: state.zone }).toFormat('ccc d')} → ${DateTime.fromJSDate(de, { zone: state.zone }).toFormat('ccc d LLL')}`;
+  g.fillStyle = '#ffffffd0'; g.font = '600 11px system-ui';
+  if (Math.abs(cx - X(mid)) > 140) { const nw = g.measureText(nightLbl).width; g.fillText(nightLbl, X(mid) - nw / 2, 13); }
 }
 
 function initChart() {

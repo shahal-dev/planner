@@ -70,7 +70,7 @@ export function draw(g, P, pxPerDeg, date, obs, sky, W, H) {
   const wash = sky.moonAlt > 0 ? Math.max(0.25, 1 - sky.moonIllum * 0.75) : 1;
   const k = dim * wash;
   // Paint on a small canvas and enlarge it: the scaling blurs the band into a soft glow.
-  const S = 1 / 8;
+  const S = W > 600 ? 1 / 8 : W > 300 ? 1 / 4 : 1 / 2;
   const ow = Math.max(8, Math.ceil(W * S)), oh = Math.max(8, Math.ceil(H * S));
   const oc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(ow, oh) : Object.assign(document.createElement('canvas'), { width: ow, height: oh });
   const o = oc.getContext('2d');

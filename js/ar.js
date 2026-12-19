@@ -74,7 +74,7 @@ function buildPaths() {
   const k = ds.getTime() + '|' + ctx.state.red.lat.toFixed(3) + ctx.state.red.lon.toFixed(3);
   if (k === pathsKey) return;
   const de = new Date(ds.getTime() + 864e5);
-  const night = new Date(ds.getTime() + 12 * 3600e3);
+  const night = ds;
   paths = {
     sun: astro.sample(ds, de, 10, (t) => astro.bodyPos('Sun', t, c.obs)),
     moon: astro.sample(ds, de, 10, (t) => astro.bodyPos('Moon', t, c.obs)),
