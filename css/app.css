@@ -48,6 +48,7 @@ button.icon { width: 40px; padding: 0; display: grid; place-items: center; }
 
 /* ---------- Stage: map + panels ---------- */
 .stage { position: relative; display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
+.mapwrap.dragging .vf, .mapwrap.dragging .mapctl, .mapwrap.dragging .tapmode, .mapwrap.dragging .legend { pointer-events: none; }
 .mapwrap { grid-column: 2; grid-row: 1; position: relative; min-height: 0; overflow: hidden; }
 .map { position: absolute; inset: 0; }
 .panels { grid-column: 1; grid-row: 1; overflow: auto; background: var(--bg); border-right: 1px solid var(--line); }
@@ -58,10 +59,12 @@ button.icon { width: 40px; padding: 0; display: grid; place-items: center; }
 /* map overlays */
 .mapctl { position: absolute; z-index: 6; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .mapctl button, .tapmode { background: var(--glass); backdrop-filter: blur(6px); font-weight: 600; }
-.legend { position: absolute; z-index: 7; left: 10px; top: 102px; background: #171b22f5; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 270px; font-size: 13px; display: grid; gap: 4px; box-shadow: 0 10px 30px #0008; }
+.legend { position: absolute; z-index: 7; left: 74px; top: 10px; max-height: calc(100% - 20px); overflow: auto; background: #171b22f5; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 270px; font-size: 13px; display: grid; gap: 4px; box-shadow: 0 10px 30px #0008; }
 .legend[hidden] { display: none; }
 .legend div { display: flex; align-items: center; gap: 8px; }
 .legend div > span { flex: 1; }
+.legend .legendhead { justify-content: space-between; margin-bottom: 4px; }
+.legendhead button { min-height: 30px; width: 30px; padding: 0; font-size: 18px; line-height: 1; }
 .legend p { margin: 6px 0 0; color: var(--dim); }
 .tapmode { position: absolute; z-index: 5; right: 10px; top: 10px; display: flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 3px; font-size: 13px; }
 .tapmode span { color: var(--dim); padding: 0 6px; font-weight: 400; }
@@ -115,6 +118,18 @@ button.chip { min-height: 30px; padding: 0 8px; font-size: 12.5px; border-radius
 .armsg { position: absolute; left: 10px; right: 10px; top: 70px; margin: 0; color: #ffcf6e; font-size: 13px; }
 .arbottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(#0000, #000a); }
 .arbottom input { width: 100%; accent-color: var(--accent); min-height: 0; padding: 0; }
+.r3 { position: fixed; inset: 0; z-index: 60; background: #000; }
+.r3[hidden] { display: none; }
+.r3box { position: absolute; inset: 0; }
+.r3box .cesium-viewer-bottom { display: block; }
+.r3frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.r3frame[hidden] { display: none; }
+.r3setup { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 94vw); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; z-index: 2; }
+.r3setup h2 { margin: 0 0 8px; font-size: 18px; }
+.r3setup p, .r3setup li { font-size: 14px; color: var(--ink); }
+.r3setup a { color: var(--accent); }
+.r3bottom .chips { margin-bottom: 8px; }
+.r3bottom .sub { margin: 6px 0 0; }
 .calhead, .calgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .calhead span { text-align: center; color: var(--dim); font-size: 12px; padding: 4px 0; }
 .cd { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 2px; min-height: 74px; border-radius: 8px; background: var(--bg); }
@@ -249,7 +264,7 @@ progress { width: 100%; margin-top: 10px; accent-color: var(--accent); }
   /* overlays */
   .mapctl { left: 8px; top: 8px; }
   .mapctl button { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
-  .legend { left: 8px; top: 92px; width: min(290px, calc(100% - 16px)); max-height: calc(100% - 110px); overflow: auto; }
+  .legend { left: 70px; top: 8px; width: min(290px, calc(100% - 78px)); max-height: calc(100% - 16px); overflow: auto; }
   .tapmode { right: 8px; top: 8px; }
   .tapmode span { display: none; }
   .tapmode button { min-height: 32px; padding: 0 9px; font-size: 13px; }

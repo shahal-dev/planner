@@ -9,6 +9,7 @@ A free, browser-based photo planner: Sun, Moon and Milky Way positions on a map 
 - **Black Pin** (subject): distance, azimuth, the altitude angle to the subject's top (with Earth curvature and refraction), and how wide the Sun/Moon looks at that distance.
 - **Terrain**: ground elevation for both pins is read automatically from AWS Terrain Tiles. The camera→subject card shows an elevation profile and whether terrain blocks the view (and how much of the subject is hidden). A 360° terrain horizon around the camera gives the times the Sun and Moon actually appear over and disappear behind mountains; Sun/Moon lines turn dashed when hidden by terrain, and the viewfinder draws the real skyline.
 - **Map lines** from the Red Pin: sunrise, sunset, current Sun; moonrise, moonset, current Moon; Milky Way core (dashed, when up); camera→subject.
+- **3D**: “Tilt” tilts the map over real terrain (1:1 scale) with OpenStreetMap building blocks. “3D” opens a photorealistic Google 3D Tiles view (needs your own Google Maps Platform key with the Map Tiles API) from the camera pin, through your lens, with the real Sun, Moon and stars for the chosen time.
 - **Sky paths**: Sun, Moon and Milky Way core paths drawn around the Red Pin (polar view: nearer the pin = higher in the sky) with hour dots and labels.
 - **Shadow layer** and a **3D button** that tilts the map over real terrain.
 - **Weather**: Open-Meteo forecast (past day + 16 days) for the chosen hour: total/low/mid/high cloud, temperature, dew point with a dew warning, humidity, wind, visibility, rain chance. Cloud cover is also drawn as a strip on top of the time chart.
@@ -92,6 +93,5 @@ Base map tiles come from public servers with usage policies: OpenStreetMap's til
 - Drone mode (frame footprint on the ground for a drone's altitude and gimbal tilt)
 - Eclipse path of totality drawn on the map
 - Own light-pollution tiles with SQM/Bortle values (from VIIRS / World Atlas)
-- Google Photorealistic 3D view (opt-in, needs an API key)
 - Stars in the viewfinder, satellite (ISS/Starlink) passes, aurora forecast, seeing/transparency
 - Best-site finder (darkest, clearest spot within a drive)

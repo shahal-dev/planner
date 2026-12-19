@@ -18,7 +18,7 @@ export const defaults = {
   lens: LENSES.find((l) => l[1] === 'FE 24–70 mm f/2.8 GM II'),
   focal: 50, aperture: 2.8, orient: 'landscape',
   aim: 'subject', aimAz: 0, aimAlt: 5, autoTilt: true,
-  showFov: true, viewfinder: true, subjectW: 50,
+  showFov: true, viewfinder: true, subjectW: 20,
 };
 
 // ---------- Derived numbers ----------
@@ -406,9 +406,12 @@ export function drawViewfinder() {
   if (sub) {
     const a = P(sub.az - sub.halfW, sub.top), b = P(sub.az + sub.halfW, sub.base);
     if (a && b) {
-      x.fillStyle = '#05060a'; x.strokeStyle = '#ffffff90'; x.lineWidth = 1;
+      // Semi-transparent block: you can see what passes behind the subject. Its real outline isn't known.
+      x.fillStyle = '#05060a99'; x.strokeStyle = '#ffffffc0'; x.lineWidth = 1; x.setLineDash([3, 2]);
       x.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
-      x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+      x.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); x.setLineDash([]);
+      x.fillStyle = '#ffffffd0'; x.font = '10px system-ui'; x.textBaseline = 'bottom';
+      x.fillText('subject', a[0], a[1] - 2);
     }
   }
 

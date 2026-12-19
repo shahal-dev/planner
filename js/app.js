@@ -7,6 +7,7 @@ import * as eclipse from './eclipse.js';
 import * as skyui from './skyui.js';
 import * as ar from './ar.js';
 import * as calendar from './calendar.js';
+import * as view3d from './view3d.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -43,6 +44,7 @@ function readHash() {
     state.red = { lat: v[0], lon: v[1] };
     state.date = new Date(v[2] * 1000);
     if (v.length >= 5 && Number.isFinite(v[3])) state.black = { lat: v[3], lon: v[4] };
+    if (v.length >= 6 && Number.isFinite(v[5])) state.hBlack.offset = v[5];
     return true;
   }
   return false;
@@ -50,7 +52,7 @@ function readHash() {
 function shareUrl() {
   const r = state.red, b = state.black;
   const parts = [r.lat.toFixed(6), r.lon.toFixed(6), Math.round(state.date / 1000)];
-  if (b) parts.push(b.lat.toFixed(6), b.lon.toFixed(6));
+  if (b) parts.push(b.lat.toFixed(6), b.lon.toFixed(6), +state.hBlack.offset.toFixed(1));
   return location.origin + location.pathname + '#p=' + parts.join(',');
 }
 
@@ -119,6 +121,7 @@ function initMap() {
         lights: { type: 'raster', tileSize: 256, maxzoom: 8,
           tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png'],
           attribution: 'Night lights: NASA Black Marble 2016 (GIBS)' },
+        omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © OpenMapTiles' },
         dots: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
         dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
           tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], attribution: 'Terrain: AWS Terrain Tiles (Mapzen)' },
@@ -129,6 +132,11 @@ function initMap() {
         { id: 'labels', type: 'raster', source: 'labels', layout: { visibility: labelsOn() ? 'visible' : 'none' } },
         { id: 'lights', type: 'raster', source: 'lights', layout: { visibility: state.layers.lights ? 'visible' : 'none' },
           paint: { 'raster-opacity': 0.65 } },
+        { id: 'bld3d', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 13,
+          layout: { visibility: 'none' },
+          paint: { 'fill-extrusion-color': '#c9c3b8', 'fill-extrusion-opacity': 0.85,
+            'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+            'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } },
         { id: 'lines-glow', type: 'line', source: 'lines',
           paint: { 'line-color': '#000', 'line-opacity': 0.35, 'line-width': ['+', ['get', 'w'], 3], 'line-blur': 2 } },
         { id: 'lines', type: 'line', source: 'lines', layout: { 'line-cap': 'round' },
@@ -156,6 +164,11 @@ function initMap() {
   blackMk = new maplibregl.Marker({ element: pinEl('#111', '#fff'), draggable: true, anchor: 'bottom' });
   blackMk.on('drag', () => { const p = blackMk.getLngLat(); state.black = { lat: p.lat, lon: p.lng }; drawLines(); renderPanels(); cam.update(); });
   blackMk.on('dragend', () => persist());
+  // While a pin is dragged, let the pointer pass through the overlays (viewfinder, buttons) so the drag never gets lost.
+  [redMk, blackMk].forEach((m) => {
+    m.on('dragstart', () => document.querySelector('.mapwrap').classList.add('dragging'));
+    m.on('dragend', () => document.querySelector('.mapwrap').classList.remove('dragging'));
+  });
   if (state.black) blackMk.setLngLat([state.black.lon, state.black.lat]).addTo(map);
 
   map.on('click', (e) => {
@@ -180,10 +193,12 @@ function set3d(on) {
   $('btn3d').classList.toggle('on', on);
   $('btn3d').setAttribute('aria-pressed', on);
   if (on) {
-    map.setTerrain({ source: 'dem', exaggeration: 1.4 });
+    map.setTerrain({ source: 'dem', exaggeration: 1 });
+    map.setLayoutProperty('bld3d', 'visibility', 'visible');
     map.easeTo({ pitch: 65, zoom: Math.min(map.getZoom(), 14), duration: 900 });
   } else {
     map.setTerrain(null);
+    map.setLayoutProperty('bld3d', 'visibility', 'none');
     map.easeTo({ pitch: 0, duration: 600 });
   }
   persist();
@@ -313,7 +328,10 @@ function drawLines() {
   map.getSource('lines').setData({ type: 'FeatureCollection', features: feats });
   cam.drawFov(L);
   if (state.black) {
-    if (state.layers.black) blackMk.addTo(map); else blackMk.remove();
+    // Only add/remove when it changes: re-adding a marker mid-drag cancels the drag.
+    const onMap = !!blackMk._map;
+    if (state.layers.black && !onMap) blackMk.addTo(map);
+    else if (!state.layers.black && onMap) blackMk.remove();
   }
 }
 
@@ -967,6 +985,7 @@ function init() {
   const shared = { state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, dayStart };
   ar.init(shared);
   calendar.init(shared);
+  view3d.init({ ...shared, get cache() { return cache; }, optics: cam.optics, aim: cam.aim });
   initExports();
   skyui.init({ state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, optics: cam.optics });
   initChart();
@@ -980,7 +999,12 @@ function init() {
     $('sheetToggle').setAttribute('aria-expanded', open);
     setTimeout(() => map.resize(), 260);
   };
-  $('btnKey').onclick = () => { const l = $('legend'); l.hidden = !l.hidden; $('btnKey').setAttribute('aria-expanded', !l.hidden); };
+  const setKey = (open) => { $('legend').hidden = !open; $('btnKey').setAttribute('aria-expanded', open); $('btnKey').classList.toggle('on', open); };
+  $('btnKey').onclick = (e) => { e.stopPropagation(); setKey($('legend').hidden); };
+  $('legendClose').onclick = () => setKey(false);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setKey(false); });
+  map.on('mousedown', () => setKey(false));
+  map.on('touchstart', () => setKey(false));
   $('tapRed').onclick = () => setTap('red');
   $('tapBlack').onclick = () => setTap('black');
   function setTap(t) {

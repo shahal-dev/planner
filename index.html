@@ -38,11 +38,13 @@
   <div id="map" class="map"></div>
   <div class="mapctl">
     <button id="mapType" title="Switch between satellite and map">Map</button>
-    <button id="btn3d" aria-pressed="false" title="Tilt the map and show terrain in 3D">3D</button>
+    <button id="btn3d" aria-pressed="false" title="Tilt the map: terrain and building blocks in 3D">Tilt</button>
+    <button id="btnReal3d" title="Photorealistic 3D view from the camera pin (Google 3D tiles)">3D</button>
     <button id="btnAR" title="See Sun, Moon and Milky Way paths through your phone camera">AR</button>
     <button id="btnKey" aria-expanded="false" aria-controls="legend">Key</button>
   </div>
-  <div id="legend" class="legend" hidden>
+  <div id="legend" class="legend" hidden role="dialog" aria-label="Map key">
+    <div class="legendhead"><b>Map key</b><button id="legendClose" aria-label="Close map key">×</button></div>
     <div><i class="pin red"></i><span><b>Red Pin</b>: where you stand with the camera</span></div>
     <div><i class="pin black"></i><span><b>Black Pin</b>: your subject (optional)</span></div>
     <div><i class="ln" style="background:#ffd23f;height:4px"></i>Sunrise direction</div>
@@ -94,6 +96,33 @@
   <div class="artop"><span id="arInfo"></span><button id="arCal">Help</button><button id="arClose" class="primary">Close</button></div>
   <p id="arMsg" class="armsg"></p>
   <div class="arbottom"><input id="arTime" type="range" min="0" max="1439" step="5" aria-label="Time of day"></div>
+</div>
+
+<div id="r3" class="r3" hidden>
+  <div id="r3Box" class="r3box"></div>
+  <canvas id="r3Frame" class="r3frame"></canvas>
+  <div class="artop">
+    <span><b id="r3When"></b><br><span id="r3Info" class="sub"></span></span>
+    <button id="r3Mode">Fly around</button><button id="r3Close" class="primary">Close</button>
+  </div>
+  <p id="r3Status" class="armsg"></p>
+  <div id="r3Setup" class="r3setup" hidden>
+    <h2>Photorealistic 3D needs a free Google key</h2>
+    <p>This view uses Google's Photorealistic 3D Tiles, the same 3D city models as Google Earth. Google needs an API key from you; it stays in this browser and is sent only to Google.</p>
+    <ol>
+      <li>Open <a href="https://console.cloud.google.com/google/maps-apis/start" target="_blank" rel="noopener">Google Maps Platform</a> and create a project (Google asks for a billing account; light personal use normally stays within its free monthly quota, see Google's pricing page).</li>
+      <li>Enable the <b>Map Tiles API</b>.</li>
+      <li>Create an API key, and restrict it to the Map Tiles API and to this site's address.</li>
+      <li>Paste it below.</li>
+    </ol>
+    <div class="row"><input id="r3Key" type="password" autocomplete="off" placeholder="Google Maps API key" aria-label="Google Maps API key"><button id="r3KeySave" class="primary">Use this key</button></div>
+    <div class="row"><button id="r3KeyForget">Forget saved key</button></div>
+  </div>
+  <div class="arbottom r3bottom">
+    <div class="chips"><button class="chip" data-aim="subject">Subject</button><button class="chip" data-aim="moon">Moon</button><button class="chip" data-aim="sun">Sun</button><button class="chip" data-aim="core">Milky Way core</button><button class="chip" data-aim="target">Deep-sky target</button></div>
+    <input id="r3Time" type="range" min="0" max="1439" step="5" aria-label="Time of day">
+    <p class="sub">Drag to look around · scroll to zoom the lens · slider moves through the day</p>
+  </div>
 </div>
 
 <dialog id="dlgCal" class="dlg wide">
