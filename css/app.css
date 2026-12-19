@@ -320,13 +320,23 @@ details.more > summary { cursor: pointer; color: var(--tint); font-size: 13px; p
 .seg button.on { background: var(--surface-3); box-shadow: 0 2px 6px rgba(0,0,0,.35); font-weight: 600; }
 
 /* ---------- dialogs (glass sheets) ---------- */
-.dlg { position: fixed; color: var(--label); border: 0; border-radius: 28px; padding: 18px 20px; width: min(460px, 94vw); max-height: 90vh; background: var(--glass-thick); }
+/* Sheets are glass with a sheen; the map stays visible through them. Groups
+   inside are soft fills rather than solid cards, so the glass still reads. */
+.dlg {
+  position: fixed; color: var(--label); border: 0; border-radius: 32px; padding: 18px 20px;
+  width: min(460px, 94vw); max-height: 90vh;
+  background: linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.02) 30%, transparent 55%), rgba(28, 28, 32, 0.62);
+  -webkit-backdrop-filter: saturate(180%) blur(44px); backdrop-filter: saturate(180%) blur(44px);
+}
 .dlg.wide { width: min(660px, 96vw); }
-.dlg::backdrop { background: rgba(0, 0, 0, 0.45); }
+.dlg::backdrop { background: rgba(0, 0, 0, 0.18); }
+.dlg::before { position: fixed; }
+.dlg .card, .dlg .skydet, .dlg .cd { background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.06); }
+.dlg input, .dlg select { background: rgba(255, 255, 255, 0.08); color: var(--label); }
 .dlg h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 .dlghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: -18px; background: transparent; padding: 4px 0 10px; margin-top: -4px; z-index: 2; }
 .dlghead h2 { margin: 0; }
-.dlg fieldset { border: 0; background: var(--surface); border-radius: 16px; margin: 0 0 12px; padding: 4px 14px; }
+.dlg fieldset { border: 0; background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.06); border-radius: 20px; margin: 0 0 12px; padding: 4px 14px; }
 .dlg legend { color: var(--label-2); font-size: 13px; padding: 10px 0 2px; float: left; width: 100%; }
 .dlg fieldset label { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 0.5px solid var(--separator); clear: both; }
 .dlg fieldset legend + label { border-top: 0; }
@@ -502,8 +512,11 @@ button.google svg { width: 18px; height: 18px; }
 
   /* dialogs become bottom sheets */
   .dlg, .dlg.wide {
-    width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0;
-    max-height: 88dvh; padding: 16px 16px calc(18px + var(--safe-b));
+    width: calc(100% - 2 * var(--gap)); max-width: none; margin: auto var(--gap) calc(var(--safe-b) + var(--gap));
+    border-radius: 34px; max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 40px);
+    padding: 8px 16px 18px;
   }
+  .dlg::after { content: ''; display: block; width: 38px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.35); position: absolute; top: 7px; left: 50%; transform: translateX(-50%); }
+  .dlg > form, .dlg > .dlghead { margin-top: 10px; }
   .grid2 { grid-template-columns: 1fr 1fr; }
 }
