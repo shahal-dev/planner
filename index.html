@@ -108,6 +108,7 @@
   <canvas id="r3Frame" class="r3frame"></canvas>
   <div class="artop">
     <span><b id="r3When"></b><br><span id="r3Info" class="sub"></span></span>
+    <div id="r3Place" class="r3place" hidden role="group" aria-label="Fly-around controls"><span>Go around:</span><button id="r3OrbitRed" class="on">Camera pin</button><button id="r3OrbitBlack">Subject</button><button id="r3OrbitFree">Free</button><span>Place:</span><button id="r3PlaceRed"><i class="pin red"></i>Camera</button><button id="r3PlaceBlack"><i class="pin black"></i>Subject</button></div>
     <button id="r3Settings">3D settings</button><button id="r3Mode">Fly around</button><button id="r3Close" class="primary">Close</button>
   </div>
   <p class="r3src"><span id="r3Source"></span></p>
@@ -127,7 +128,7 @@
   <div class="arbottom r3bottom">
     <div class="chips"><button class="chip" data-aim="subject">Subject</button><button class="chip" data-aim="moon">Moon</button><button class="chip" data-aim="sun">Sun</button><button class="chip" data-aim="core">Milky Way core</button><button class="chip" data-aim="target">Deep-sky target</button></div>
     <input id="r3Time" type="range" min="0" max="1439" step="5" aria-label="Time of day">
-    <p class="sub">Drag to look around · scroll to zoom the lens · slider moves through the day</p>
+    <p class="sub" id="r3Hint">Drag to look around · scroll to zoom the lens · slider moves through the day</p>
   </div>
 </div>
 

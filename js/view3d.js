@@ -4,6 +4,7 @@
 // falling back to Cesium World Terrain + Cesium OSM Buildings. Without a token: flat satellite ground.
 import * as geo from './geo.js';
 import * as milkyway from './milkyway.js';
+import * as terrain from './terrain.js';
 
 const CESIUM = 'https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/';
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,8 @@ const D2R = Math.PI / 180;
 
 let ctx, viewer = null, loading = null, mode = 'camera';
 let view = { az: 0, alt: 5 }, camH = null, source = 'flat', tileset = null, darkK = 1;
+// surfOffset: 3D surface height minus sea-level ground height at the camera (geoid + model differences).
+let surfOffset = 0, placing = null, redEnt = null, blackEnt = null, blackH = null;
 const TOKEN = 'pp.cesiumToken';
 function getToken() { try { return localStorage.getItem(TOKEN) || ''; } catch { return ''; } }
 function setToken(t) { try { t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN); } catch { /* storage unavailable */ } }
@@ -40,6 +43,11 @@ export function init(c) {
   };
   document.querySelectorAll('#r3 [data-aim]').forEach((b) => (b.onclick = () => aimAt(b.dataset.aim)));
   $('r3Mode').onclick = () => setMode(mode === 'camera' ? 'fly' : 'camera');
+  $('r3OrbitRed').onclick = () => orbit('red');
+  $('r3OrbitBlack').onclick = () => orbit('black');
+  $('r3OrbitFree').onclick = () => orbit('free');
+  $('r3PlaceRed').onclick = () => setPlacing('red');
+  $('r3PlaceBlack').onclick = () => setPlacing('black');
   $('r3Settings').onclick = () => { $('r3Setup').hidden = !$('r3Setup').hidden; $('r3TokenState').textContent = getToken() ? 'A token is saved in this browser.' : 'No token saved yet.'; };
   $('r3TokenSave').onclick = () => {
     const t = $('r3Token').value.trim();
@@ -139,6 +147,10 @@ async function start() {
       uniforms: { k: () => (source === 'google' ? darkK : 1) },
     }));
     sc.postRender.addEventListener(overlay);
+    new C.ScreenSpaceEventHandler(sc.canvas).setInputAction((e) => {
+      if (mode === 'fly' && placing) placeAt(e.position);
+    }, C.ScreenSpaceEventType.LEFT_CLICK);
+    redEnt = null; blackEnt = null;
     source = terrainProvider ? 'terrain' : 'flat';
     if (token) {
       $('r3Status').textContent = 'Loading 3D buildings…';
@@ -181,7 +193,7 @@ async function groundHeight() {
       source === 'google' ? viewer.scene.sampleHeightMostDetailed(carto) : C.sampleTerrainMostDetailed(viewer.terrainProvider, carto),
       new Promise((ok) => setTimeout(() => ok(null), 15000)),
     ]);
-    if (res && Number.isFinite(res[0].height)) { camH = res[0].height + off; $('r3Status').textContent = ''; }
+    if (res && Number.isFinite(res[0].height)) { camH = res[0].height + off; surfOffset = res[0].height - (ctx.state.hRed.ground || 0); $('r3Status').textContent = ''; }
     else $('r3Status').textContent = 'Ground height not found yet; the camera may sit a little high.';
   } catch { $('r3Status').textContent = 'Ground height not found yet; the camera may sit a little high.'; }
 }
@@ -217,13 +229,104 @@ function placeCamera() {
   $('r3Info').textContent = `${ctx.state.gear.focal} mm · facing ${view.az.toFixed(0)}° ${geo.compass(view.az)} · tilt ${view.alt.toFixed(1)}°`;
 }
 
+// Orbit: the 3D camera circles a point (drag = go around it, scroll = closer/further, Ctrl+drag = tilt).
+function targetPoint(which) {
+  const st = ctx.state;
+  if (which === 'black' && st.black) {
+    const picked = blackH && Math.abs(blackH.lat - st.black.lat) < 1e-7 && Math.abs(blackH.lon - st.black.lon) < 1e-7;
+    return { ...st.black, h: picked ? blackH.h : (st.hBlack.ground || 0) + surfOffset + (st.hBlack.offset || 0) / 2 };
+  }
+  return { ...st.red, h: (camH ?? 0) - Math.max(1.5, st.hRed.offset) };
+}
+let orbiting = 'red';
+function orbit(which) {
+  if (!viewer) return;
+  const C = window.Cesium;
+  if (which === 'black' && !ctx.state.black) { ctx.toast('Place the subject first.'); return; }
+  orbiting = which;
+  ['red', 'black', 'free'].forEach((k) => $('r3Orbit' + k[0].toUpperCase() + k.slice(1)).classList.toggle('on', orbiting === k));
+  if (which === 'free') { viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); return; }
+  const t = targetPoint(which);
+  const center = C.Cartesian3.fromDegrees(t.lon, t.lat, t.h);
+  const range = which === 'black' ? Math.max(150, (ctx.state.hBlack.offset || 0) * 4) : 350;
+  viewer.camera.frustum.fov = 60 * D2R;
+  viewer.camera.lookAt(center, new C.HeadingPitchRange(view.az * D2R, -25 * D2R, range));
+}
+
 function setMode(m) {
   mode = m;
   if (!viewer) return;
   viewer.scene.screenSpaceCameraController.enableInputs = m === 'fly';
+  if (m === 'camera') viewer.camera.lookAtTransform(window.Cesium.Matrix4.IDENTITY);
   $('r3Mode').textContent = m === 'camera' ? 'Fly around' : 'Back to camera';
   $('r3Frame').hidden = m !== 'camera';
+  $('r3Place').hidden = m !== 'fly';
+  $('r3Hint').textContent = m === 'fly' ? 'Drag to go around · scroll to zoom · Ctrl+drag to tilt · slider moves through the day' : 'Drag to look around · scroll to zoom the lens · slider moves through the day';
+  if (m !== 'fly') setPlacing(null);
+  updateMarkers();
   if (m === 'camera') placeCamera();
+  else {
+    orbit(orbiting === 'free' ? 'free' : orbiting);
+    $('r3Status').textContent = 'Drag to go around · scroll to zoom · Ctrl+drag to tilt. To move a pin: pick “Camera” or “Subject”, then click the scene.';
+  }
+}
+
+function setPlacing(p) {
+  placing = placing === p ? null : p;
+  $('r3PlaceRed').classList.toggle('on', placing === 'red');
+  $('r3PlaceBlack').classList.toggle('on', placing === 'black');
+  $('r3Box').style.cursor = placing ? 'crosshair' : '';
+}
+
+// Camera and subject pins in the 3D scene (shown while flying, so you can see and move them).
+function updateMarkers() {
+  if (!viewer) return;
+  const C = window.Cesium, st = ctx.state, show = mode === 'fly';
+  const pin = (color, text) => ({
+    point: { pixelSize: 14, color, outlineColor: C.Color.WHITE, outlineWidth: 2, disableDepthTestDistance: Number.POSITIVE_INFINITY },
+    label: { text, font: '600 13px system-ui', fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 3,
+      style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -22), disableDepthTestDistance: Number.POSITIVE_INFINITY },
+  });
+  if (!redEnt) redEnt = viewer.entities.add({ ...pin(C.Color.fromCssColorString('#ff3b3b'), 'Camera') });
+  if (!blackEnt) blackEnt = viewer.entities.add({ ...pin(C.Color.fromCssColorString('#111111'), 'Subject') });
+  const groundAt = (p, asl) => asl + surfOffset;
+  redEnt.position = C.Cartesian3.fromDegrees(st.red.lon, st.red.lat, (camH ?? 0) - Math.max(1.5, st.hRed.offset) + 1);
+  redEnt.show = show;
+  if (st.black) {
+    const picked = blackH && Math.abs(blackH.lat - st.black.lat) < 1e-7 && Math.abs(blackH.lon - st.black.lon) < 1e-7;
+    const top = picked ? blackH.h : groundAt(st.black, (st.hBlack.ground || 0) + (st.hBlack.offset || 0));
+    blackEnt.position = C.Cartesian3.fromDegrees(st.black.lon, st.black.lat, top + 1);
+    blackEnt.show = show;
+  } else blackEnt.show = false;
+}
+
+async function placeAt(screenPos) {
+  const C = window.Cesium, sc = viewer.scene;
+  let cart = null;
+  if (sc.pickPositionSupported) cart = sc.pickPosition(screenPos);
+  if (!cart || !Number.isFinite(cart.x)) cart = viewer.camera.pickEllipsoid(screenPos);
+  if (!cart) return;
+  const g = C.Cartographic.fromCartesian(cart);
+  const p = { lat: g.latitude / D2R, lon: g.longitude / D2R }, h = g.height;
+  if (placing === 'red') {
+    ctx.placeRed(p);
+    camH = h + Math.max(1.5, ctx.state.hRed.offset);
+    // keep the sea-level/3D offset consistent at the new spot
+    const e = await terrain.elevation(p).catch(() => null);
+    if (e != null && source !== 'flat') surfOffset = h - e;
+    $('r3Status').textContent = 'Camera moved here. Press “Back to camera” to look from this spot.';
+    if (orbiting === 'red') setTimeout(() => orbit('red'), 50);
+  } else if (placing === 'black') {
+    blackH = source === 'flat' ? null : { ...p, h };
+    const e = await terrain.elevation(p).catch(() => null);
+    if (e != null) ctx.state.hBlack.ground = Math.round(e);
+    if (source !== 'flat' && e != null) ctx.state.hBlack.offset = Math.max(0, Math.round(h - surfOffset - e));
+    ctx.placeBlack(p);
+    $('r3Status').textContent = source !== 'flat'
+      ? `Subject placed. Its top is about ${ctx.state.hBlack.offset} m above the ground, taken from the 3D model.`
+      : 'Subject placed.';
+  }
+  updateMarkers();
 }
 
 function aimAt(what) {

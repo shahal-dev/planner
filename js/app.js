@@ -1251,7 +1251,9 @@ function init() {
   const shared = { state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, dayStart };
   ar.init(shared);
   calendar.init(shared);
-  view3d.init({ ...shared, get cache() { return cache; }, optics: cam.optics, aim: cam.aim });
+  view3d.init({ ...shared, get cache() { return cache; }, optics: cam.optics, aim: cam.aim,
+    placeRed: (p) => { setRed(p, false); map.panTo([p.lon, p.lat]); },
+    placeBlack: (p) => { state.hBlack.auto = false; setBlack(p); } });
   initExports();
   skyui.init({ state, get cache() { return cache; }, persist, refresh, toast, setDate, fmtT, optics: cam.optics });
   initChart();
