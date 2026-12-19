@@ -76,11 +76,42 @@ function toast(msg) {
 const BASES = {
   osm: { tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], maxzoom: 19,
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
-  sat: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], maxzoom: 19,
+  sat: { tiles: ['esri://{z}/{y}/{x}'], maxzoom: 19,
     attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
   topo: { tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png', 'https://b.tile.opentopomap.org/{z}/{x}/{y}.png'], maxzoom: 17,
     attribution: '© OpenStreetMap contributors, SRTM | © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)' },
 };
+
+// ---------- Satellite tiles without "Map data not yet available" ----------
+// Esri answers missing imagery with a grey placeholder picture. We spot those placeholders and draw the
+// enlarged parent tile instead, so zooming past the sharpest imagery just looks softer.
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
+const placeholders = new Set();
+function fingerprint(buf) {
+  const d = new Uint8Array(buf);
+  let h = 2166136261;
+  for (let i = 0; i < d.length; i += 3) { h ^= d[i]; h = Math.imul(h, 16777619); }
+  return `${d.length}:${h >>> 0}`;
+}
+const placeholdersReady = Promise.all(['20/0/0', '23/1/1'].map((u) =>
+  fetch(ESRI + u).then((r) => r.arrayBuffer()).then((b) => placeholders.add(fingerprint(b))).catch(() => {})));
+async function esriTile(z, x, y, signal, depth = 0) {
+  const r = await fetch(`${ESRI}${z}/${y}/${x}`, { signal });
+  const buf = await r.arrayBuffer();
+  if (!placeholders.has(fingerprint(buf)) || depth >= 5 || z <= 2) return buf;
+  const parent = await esriTile(z - 1, x >> 1, y >> 1, signal, depth + 1);
+  const img = await createImageBitmap(new Blob([parent]));
+  const cv = new OffscreenCanvas(256, 256);
+  const g = cv.getContext('2d');
+  const h = img.width / 2;
+  g.drawImage(img, (x & 1) * h, (y & 1) * h, h, h, 0, 0, 256, 256);
+  return (await cv.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer();
+}
+maplibregl.addProtocol('esri', async (params, abort) => {
+  await placeholdersReady;
+  const [z, y, x] = params.url.slice('esri://'.length).split('/').map(Number);
+  return { data: await esriTile(z, x, y, abort.signal) };
+});
 
 const LABELS = {
   tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
@@ -240,7 +271,7 @@ async function updateMaxZoom() {
     if (await satAvailable(z, c.lat, c.lng)) { best = z; break; }
   }
   if (seq !== maxZoomSeq) return;
-  map.setMaxZoom(best - 1.5);
+  map.setMaxZoom(best - 0.5); // one level of gentle enlargement; placeholders are replaced anyway
 }
 
 function setBase(b) {
