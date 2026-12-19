@@ -16,7 +16,10 @@ let view = { az: 0, alt: 5 }, camH = null, source = 'flat', tileset = null, dark
 let surfOffset = 0, placing = null, redEnt = null, blackEnt = null, blackH = null;
 const TOKEN = 'pp.cesiumToken';
 function getToken() { try { return localStorage.getItem(TOKEN) || ''; } catch { return ''; } }
-function setToken(t) { try { t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN); } catch { /* storage unavailable */ } }
+function setToken(t) {
+  try { t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN); } catch { /* storage unavailable */ }
+  window.dispatchEvent(new CustomEvent('pp:changed', { detail: 'cesiumToken' }));
+}
 
 
 function loadCesium() {
@@ -48,7 +51,7 @@ export function init(c) {
   $('r3OrbitFree').onclick = () => orbit('free');
   $('r3PlaceRed').onclick = () => setPlacing('red');
   $('r3PlaceBlack').onclick = () => setPlacing('black');
-  $('r3Settings').onclick = () => { $('r3Setup').hidden = !$('r3Setup').hidden; $('r3TokenState').textContent = getToken() ? 'A token is saved in this browser.' : 'No token saved yet.'; };
+  $('r3Settings').onclick = () => { $('r3Setup').hidden = !$('r3Setup').hidden; $('r3TokenState').textContent = getToken() ? 'A token is saved (in this browser, and in your account if you are signed in).' : 'No token saved yet.'; };
   $('r3TokenSave').onclick = () => {
     const t = $('r3Token').value.trim();
     if (!t) return;

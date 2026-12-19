@@ -23,6 +23,7 @@
   </form>
   <button id="btnGps" class="icon" title="Put the camera pin at my location" aria-label="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   <button id="btnCal" class="icon" title="Month calendar" aria-label="Month calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button>
+  <button id="btnAcct" class="icon acct" aria-label="Account" title="Sign in"></button>
   <nav class="tools" aria-label="Tools">
     <button id="btnCam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Camera</span></button>
     <button id="btnSky"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="1.8"/></svg><span>Deep sky</span></button>
@@ -115,7 +116,7 @@
   <p id="r3Status" class="armsg"></p>
   <form id="r3Setup" class="r3setup" hidden onsubmit="return false">
     <h2>3D buildings and terrain</h2>
-    <p>Paste your free Cesium ion access token to see real 3D: Google's photorealistic city models where available, otherwise mountains and OpenStreetMap buildings. The token stays in this browser.</p>
+    <p>Paste your free Cesium ion access token to see real 3D: Google's photorealistic city models where available, otherwise mountains and OpenStreetMap buildings. The token stays in this browser, or in your account if you sign in (person icon at the top).</p>
     <ol>
       <li>Sign in at <a href="https://ion.cesium.com" target="_blank" rel="noopener">ion.cesium.com</a>.</li>
       <li>In <b>Asset Depot</b>, add <b>Google Photorealistic 3D Tiles</b> and <b>Cesium OSM Buildings</b> to My Assets.</li>
@@ -215,8 +216,16 @@
     <h2>Plans</h2>
     <div class="row"><input id="planName" placeholder="Name this plan"><button type="button" id="planSave" class="primary">Save</button></div>
     <ul id="planList" class="planlist"></ul>
-    <p class="hint">Plans are saved in this browser only. Use Share to send one.</p>
+    <p class="hint">Plans are saved in this browser. Sign in (person icon at the top) to keep them in your account on all your devices. Use Share to send one.</p>
     <div class="row"><button type="button" id="expIcs">Add to calendar (.ics)</button><button type="button" id="expKml">Google Earth (.kml)</button></div>
+    <div class="row end"><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgAccount" class="dlg">
+  <form method="dialog">
+    <h2>Account</h2>
+    <div id="acctBody"></div>
     <div class="row end"><button value="close">Close</button></div>
   </form>
 </dialog>

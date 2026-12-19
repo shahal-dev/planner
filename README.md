@@ -95,3 +95,9 @@ Base map tiles come from public servers with usage policies: OpenStreetMap's til
 - Own light-pollution tiles with SQM/Bortle values (from VIIRS / World Atlas)
 - Stars in the viewfinder, satellite (ISS/Starlink) passes, aurora forecast, seeing/transparency
 - Best-site finder (darkest, clearest spot within a drive)
+
+## Accounts (optional)
+
+Sign in with Google (person icon at the top) to keep your Cesium token, plans, camera presets, custom gear and settings in your account and get them on every device. Without signing in, everything stays in the browser as before.
+
+It uses Firebase Authentication and Cloud Firestore on the free Spark plan; no server of our own. Each user's data is one record at `planner_users/{uid}`, and `firestore.rules` lets only that user read or write it. Paste those rules into Firebase console → Firestore Database → Rules. The Firebase web config in `js/account.js` is not a secret. `vendor/firebase.js` is a bundle of the Firebase JS SDK 13.5.1 (auth + firestore/lite).

@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Photo planner: each signed-in user can read and write only their own record.
+    match /planner_users/{uid} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function small(d, k) { return !(k in d) || (d[k] is string && d[k].size() <= 200000); }
+      function valid() {
+        let doc = request.resource.data;
+        let d = doc.data;
+        return doc.keys().hasOnly(['data', 'times', 'updatedAt'])
+          && d is map && doc.times is map
+          && d.keys().hasOnly(['state', 'plans', 'presets', 'customCams', 'customLenses', 'openCards', 'cesiumToken'])
+          && small(d, 'state') && small(d, 'plans') && small(d, 'presets') && small(d, 'customCams')
+          && small(d, 'customLenses') && small(d, 'openCards') && small(d, 'cesiumToken');
+      }
+      allow get, delete: if owner();
+      allow create, update: if owner() && valid();
+    }
+  }
+}

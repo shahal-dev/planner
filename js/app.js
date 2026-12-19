@@ -9,6 +9,7 @@ import * as ar from './ar.js';
 import * as calendar from './calendar.js';
 import * as view3d from './view3d.js';
 import * as milkyway from './milkyway.js';
+import * as account from './account.js';
 
 const { DateTime } = luxon;
 const $ = (id) => document.getElementById(id);
@@ -34,7 +35,11 @@ const state = {
 // ---------- Persistence ----------
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pp.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('pp.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+  set(k, v) {
+    const s = JSON.stringify(v);
+    try { if (localStorage.getItem('pp.' + k) === s) return; localStorage.setItem('pp.' + k, s); } catch { return; }
+    window.dispatchEvent(new CustomEvent('pp:changed', { detail: k }));
+  },
 };
 
 function readHash() {
@@ -1260,6 +1265,7 @@ function init() {
   initSearch();
   initFind();
   initPlans();
+  account.init({ toast, onChange: (keys) => { if (keys.includes('plans') && $('dlgPlans').open) renderPlans(); } });
 
   $('sheetToggle').onclick = () => {
     const open = !$('panels').classList.contains('open');
