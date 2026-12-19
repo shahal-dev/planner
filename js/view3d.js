@@ -1,7 +1,7 @@
-// 3D sky view: flat ground (satellite imagery) and a level horizon, seen from the camera pin through
-// the chosen lens, with the real Sun, Moon, stars, Milky Way and day/night lighting for the chosen time.
-// Terrain is left out on purpose: free elevation data is too coarse to trust for the skyline.
-// Free: no account or key needed.
+// 3D view from the camera pin through the chosen lens, with the real Sun, Moon, stars, Milky Way and
+// day/night lighting for the chosen time.
+// With a free Cesium ion token (kept in this browser): Google Photorealistic 3D Tiles via Cesium ion,
+// falling back to Cesium World Terrain + Cesium OSM Buildings. Without a token: flat satellite ground.
 import * as geo from './geo.js';
 import * as milkyway from './milkyway.js';
 
@@ -10,7 +10,10 @@ const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180;
 
 let ctx, viewer = null, loading = null, mode = 'camera';
-let view = { az: 0, alt: 5 }, camH = null;
+let view = { az: 0, alt: 5 }, camH = null, source = 'flat', tileset = null, darkK = 1;
+const TOKEN = 'pp.cesiumToken';
+function getToken() { try { return localStorage.getItem(TOKEN) || ''; } catch { return ''; } }
+function setToken(t) { try { t ? localStorage.setItem(TOKEN, t) : localStorage.removeItem(TOKEN); } catch { /* storage unavailable */ } }
 
 
 function loadCesium() {
@@ -37,6 +40,14 @@ export function init(c) {
   };
   document.querySelectorAll('#r3 [data-aim]').forEach((b) => (b.onclick = () => aimAt(b.dataset.aim)));
   $('r3Mode').onclick = () => setMode(mode === 'camera' ? 'fly' : 'camera');
+  $('r3Settings').onclick = () => { $('r3Setup').hidden = !$('r3Setup').hidden; $('r3TokenState').textContent = getToken() ? 'A token is saved in this browser.' : 'No token saved yet.'; };
+  $('r3TokenSave').onclick = () => {
+    const t = $('r3Token').value.trim();
+    if (!t) return;
+    setToken(t); $('r3Token').value = ''; $('r3Setup').hidden = true;
+    rebuild();
+  };
+  $('r3TokenForget').onclick = () => { setToken(''); $('r3Setup').hidden = true; rebuild(); };
   const box = $('r3Box');
   let drag = null;
   box.addEventListener('pointerdown', (e) => { if (mode !== 'camera') return; drag = { x: e.clientX, y: e.clientY }; box.setPointerCapture(e.pointerId); });
@@ -68,6 +79,11 @@ async function open() {
   start();
 }
 
+function rebuild() {
+  if (viewer) { viewer.destroy(); viewer = null; tileset = null; }
+  start();
+}
+
 function close() {
   $('r3').hidden = true;
   if (viewer) viewer.useDefaultRenderLoop = false;
@@ -83,10 +99,16 @@ async function start() {
   }
   const C = window.Cesium;
   if (!viewer) {
+    const token = getToken();
+    let terrainProvider;
+    if (token) {
+      C.Ion.defaultAccessToken = token;
+      try { terrainProvider = await C.createWorldTerrainAsync(); } catch { terrainProvider = undefined; }
+    }
     viewer = new C.Viewer('r3Box', {
       baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
       navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
-      selectionIndicator: false, requestRenderMode: false,
+      selectionIndicator: false, requestRenderMode: false, ...(terrainProvider ? { terrainProvider } : {}),
     });
     viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -97,10 +119,46 @@ async function start() {
     // Cesium normally switches lighting off when the camera is near the ground; keep it on.
     sc.globe.lightingFadeOutDistance = 1; sc.globe.lightingFadeInDistance = 2;
     sc.globe.nightFadeOutDistance = 1; sc.globe.nightFadeInDistance = 2;
+    sc.globe.depthTestAgainstTerrain = true;
     sc.skyAtmosphere.show = true;
     sc.sun.show = true; sc.moon.show = true;
     viewer.clock.shouldAnimate = false;
+    // Google's photo models are pre-lit, so darken them at dusk and night ourselves.
+    sc.postProcessStages.add(new C.PostProcessStage({
+      fragmentShader: `
+        uniform sampler2D colorTexture;
+        uniform sampler2D depthTexture;
+        uniform float k;
+        in vec2 v_textureCoordinates;
+        void main() {
+          vec4 c = texture(colorTexture, v_textureCoordinates);
+          float d = czm_readDepth(depthTexture, v_textureCoordinates);
+          if (d < 1.0) c.rgb *= k;
+          out_FragColor = c;
+        }`,
+      uniforms: { k: () => (source === 'google' ? darkK : 1) },
+    }));
     sc.postRender.addEventListener(overlay);
+    source = terrainProvider ? 'terrain' : 'flat';
+    if (token) {
+      $('r3Status').textContent = 'Loading 3D buildings…';
+      try {
+        tileset = await C.createGooglePhotorealistic3DTileset({ onlyUsingWithGoogleGeocoder: true });
+        sc.primitives.add(tileset);
+        sc.globe.show = false;   // the Google tiles include the ground
+        source = 'google';
+      } catch {
+        try { tileset = await C.createOsmBuildingsAsync(); sc.primitives.add(tileset); source = 'osm'; } catch { /* keep terrain only */ }
+      }
+    }
+    if (token && source === 'flat') $('r3Status').textContent = 'Cesium did not accept that token. Check it in 3D settings.';
+    else if (source === 'osm' || source === 'terrain') $('r3Status').textContent = 'Google 3D tiles not available with this token (add them in Cesium Asset Depot). Showing terrain and buildings.';
+    $('r3Source').textContent = {
+      google: '3D: Google photorealistic (via Cesium ion)',
+      osm: '3D: terrain + OpenStreetMap buildings (Cesium ion)',
+      terrain: '3D: terrain only (Cesium ion)',
+      flat: 'Flat ground · add a free Cesium token for 3D',
+    }[source];
   }
   viewer.useDefaultRenderLoop = true;
   setMode('camera');
@@ -109,16 +167,31 @@ async function start() {
   placeCamera();
 }
 
-// Camera stands on a level ground plane at tripod height.
+// Camera height: the 3D surface under the camera pin plus tripod height.
 async function groundHeight() {
-  camH = Math.max(1.5, ctx.state.hRed.offset);
-  $('r3Status').textContent = '';
+  const C = window.Cesium, r = ctx.state.red;
+  const off = Math.max(1.5, ctx.state.hRed.offset);
+  camH = off;
+  if (source === 'flat') { $('r3Status').textContent = ''; return; }
+  $('r3Status').textContent = 'Finding the ground at the camera pin…';
+  camH = (ctx.state.hRed.ground || 0) + 40; placeCamera();
+  try {
+    const carto = [C.Cartographic.fromDegrees(r.lon, r.lat)];
+    const res = await Promise.race([
+      source === 'google' ? viewer.scene.sampleHeightMostDetailed(carto) : C.sampleTerrainMostDetailed(viewer.terrainProvider, carto),
+      new Promise((ok) => setTimeout(() => ok(null), 15000)),
+    ]);
+    if (res && Number.isFinite(res[0].height)) { camH = res[0].height + off; $('r3Status').textContent = ''; }
+    else $('r3Status').textContent = 'Ground height not found yet; the camera may sit a little high.';
+  } catch { $('r3Status').textContent = 'Ground height not found yet; the camera may sit a little high.'; }
 }
 
 function syncClock() {
   const C = window.Cesium;
   if (!viewer) return;
   viewer.clock.currentTime = C.JulianDate.fromDate(ctx.state.date);
+  const sa = ctx.cache.sun.alt;
+  darkK = sa >= 6 ? 1 : sa >= -4 ? 0.8 : sa >= -6 ? 0.45 : sa >= -12 ? 0.22 : 0.1;
   const dt = luxon.DateTime.fromJSDate(ctx.state.date, { zone: ctx.state.zone });
   $('r3When').textContent = dt.toFormat('ccc d LLL yyyy, HH:mm');
 }

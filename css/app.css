@@ -153,8 +153,11 @@ button.chip { min-height: 30px; padding: 0 8px; font-size: 12.5px; border-radius
 .r3box .cesium-viewer-bottom { display: block; }
 .r3frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .r3frame[hidden] { display: none; }
+.r3src { position: absolute; left: 10px; top: calc(52px + env(safe-area-inset-top)); margin: 0; font-size: 12px; color: #cfd6e2; text-shadow: 0 0 3px #000; }
+.r3setup[hidden] { display: none; }
 .r3setup { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 94vw); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; z-index: 2; }
 .r3setup h2 { margin: 0 0 8px; font-size: 18px; }
+.r3setup .row input { flex: 1; }
 .r3setup p, .r3setup li { font-size: 14px; color: var(--ink); }
 .r3setup a { color: var(--accent); }
 .r3bottom .chips { margin-bottom: 8px; }

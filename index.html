@@ -108,9 +108,22 @@
   <canvas id="r3Frame" class="r3frame"></canvas>
   <div class="artop">
     <span><b id="r3When"></b><br><span id="r3Info" class="sub"></span></span>
-    <button id="r3Mode">Fly around</button><button id="r3Close" class="primary">Close</button>
+    <button id="r3Settings">3D settings</button><button id="r3Mode">Fly around</button><button id="r3Close" class="primary">Close</button>
   </div>
+  <p class="r3src"><span id="r3Source"></span></p>
   <p id="r3Status" class="armsg"></p>
+  <form id="r3Setup" class="r3setup" hidden onsubmit="return false">
+    <h2>3D buildings and terrain</h2>
+    <p>Paste your free Cesium ion access token to see real 3D: Google's photorealistic city models where available, otherwise mountains and OpenStreetMap buildings. The token stays in this browser.</p>
+    <ol>
+      <li>Sign in at <a href="https://ion.cesium.com" target="_blank" rel="noopener">ion.cesium.com</a>.</li>
+      <li>In <b>Asset Depot</b>, add <b>Google Photorealistic 3D Tiles</b> and <b>Cesium OSM Buildings</b> to My Assets.</li>
+      <li>Open <b>Access Tokens</b> and copy the <b>Default Token</b>.</li>
+    </ol>
+    <p id="r3TokenState" class="sub"></p>
+    <div class="row"><input id="r3Token" type="password" autocomplete="off" placeholder="Cesium ion access token" aria-label="Cesium ion access token"><button id="r3TokenSave" class="primary" type="button">Use token</button></div>
+    <div class="row"><button id="r3TokenForget" type="button">Remove token</button></div>
+  </form>
   <div class="arbottom r3bottom">
     <div class="chips"><button class="chip" data-aim="subject">Subject</button><button class="chip" data-aim="moon">Moon</button><button class="chip" data-aim="sun">Sun</button><button class="chip" data-aim="core">Milky Way core</button><button class="chip" data-aim="target">Deep-sky target</button></div>
     <input id="r3Time" type="range" min="0" max="1439" step="5" aria-label="Time of day">
