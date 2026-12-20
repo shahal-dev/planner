@@ -1,5 +1,5 @@
 // Offline support: app files are cached; map and terrain tiles you've viewed are kept for offline use.
-const APP = 'pp-app-v14';
+const APP = 'pp-app-v15';
 const TILES = 'pp-tiles-v1';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'data/dso.json',
@@ -27,6 +27,8 @@ async function trim() {
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
+  // Leave analytics and the sign-in handler to the network, never the cache.
+  if (u.pathname.startsWith('/_vercel/') || u.pathname.startsWith('/__/')) return;
   if (u.origin === location.origin) {
     // App files: network first so updates arrive, cache as fallback offline.
     e.respondWith(fetch(e.request).then((r) => {
