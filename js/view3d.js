@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const D2R = Math.PI / 180;
 
 let ctx, viewer = null, loading = null, mode = 'camera';
-let view = { az: 0, alt: 5 }, camH = null, source = 'flat', tileset = null, darkK = 1;
+let view = { az: 0, alt: 5 }, camH = null, source = 'flat', tileset = null;
 // surfOffset: 3D surface height minus sea-level ground height at the camera (geoid + model differences).
 let surfOffset = 0, placing = null, redEnt = null, blackEnt = null, blackH = null;
 const TOKEN = 'pp.cesiumToken';
@@ -126,29 +126,15 @@ async function start() {
       maximumLevel: 17, credit: 'Imagery © Esri, Maxar, Earthstar Geographics',
     }));
     const sc = viewer.scene;
-    sc.globe.enableLighting = true;          // night side goes dark at the chosen time
-    // Cesium normally switches lighting off when the camera is near the ground; keep it on.
-    sc.globe.lightingFadeOutDistance = 1; sc.globe.lightingFadeInDistance = 2;
-    sc.globe.nightFadeOutDistance = 1; sc.globe.nightFadeInDistance = 2;
+    // The ground stays in daylight at every hour: night shots are long exposures,
+    // so you want to see the place clearly. Only the sky follows the clock.
+    sc.globe.enableLighting = false;
+    sc.globe.showGroundAtmosphere = false;
     sc.globe.depthTestAgainstTerrain = true;
     sc.skyAtmosphere.show = true;
+    if (C.DynamicAtmosphereLightingType && sc.atmosphere) sc.atmosphere.dynamicLighting = C.DynamicAtmosphereLightingType.SUNLIGHT;
     sc.sun.show = true; sc.moon.show = true;
     viewer.clock.shouldAnimate = false;
-    // Google's photo models are pre-lit, so darken them at dusk and night ourselves.
-    sc.postProcessStages.add(new C.PostProcessStage({
-      fragmentShader: `
-        uniform sampler2D colorTexture;
-        uniform sampler2D depthTexture;
-        uniform float k;
-        in vec2 v_textureCoordinates;
-        void main() {
-          vec4 c = texture(colorTexture, v_textureCoordinates);
-          float d = czm_readDepth(depthTexture, v_textureCoordinates);
-          if (d < 1.0) c.rgb *= k;
-          out_FragColor = c;
-        }`,
-      uniforms: { k: () => (source === 'google' ? darkK : 1) },
-    }));
     sc.postRender.addEventListener(overlay);
     new C.ScreenSpaceEventHandler(sc.canvas).setInputAction((e) => {
       if (mode === 'fly' && placing) placeAt(e.position);
@@ -205,8 +191,10 @@ function syncClock() {
   const C = window.Cesium;
   if (!viewer) return;
   viewer.clock.currentTime = C.JulianDate.fromDate(ctx.state.date);
-  const sa = ctx.cache.sun.alt;
-  darkK = sa >= 6 ? 1 : sa >= -4 ? 0.8 : sa >= -6 ? 0.45 : sa >= -12 ? 0.22 : 0.1;
+  // Sky only: fade the blue atmosphere through twilight to a black, starry sky.
+  const sa = ctx.cache.sun.alt, sky = viewer.scene.skyAtmosphere;
+  sky.brightnessShift = sa >= 0 ? 0 : Math.max(-1, sa / 14);
+  sky.show = sa > -14;
   const dt = luxon.DateTime.fromJSDate(ctx.state.date, { zone: ctx.state.zone });
   $('r3When').textContent = dt.toFormat('ccc d LLL yyyy, HH:mm');
 }
