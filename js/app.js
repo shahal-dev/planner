@@ -558,6 +558,7 @@ function mwCard(c) {
   peekInfo = { cls: nt.rating.cls, label: nt.rating.label, win: b ? `${fmtT(b.start)}–${fmtT(b.end)}` : (nt.coreDarkH > 0 ? 'Moon up with the core' : 'core not up after dark') };
   return card('Milky Way tonight', 'var(--mw)', `
     <div class="mwhead"><span class="badge ${nt.rating.cls}">${nt.rating.label}</span><span class="sub">${nt.goodH.toFixed(1)} h of dark, moonless core sky</span></div>
+    ${c.wx ? `<div class="sub" style="margin-top:4px">Weather at this time: ${Math.round(c.wx.cloud)}% cloud · ${Math.round(c.wx.temp)}°C${c.wx.temp - c.wx.dew < 2.5 ? ' · <span class="warn">dew likely</span>' : ''}</div>` : ''}
     <div class="domewrap"><canvas id="mwDome" class="dome" aria-label="The whole sky above you now, with the Milky Way"></canvas>
       <div class="domecap"><b>The sky above you at ${fmtT(state.date)}</b><span>Centre = straight up, edge = horizon. North at the top, like the map.</span><span>Drag the time bar to watch the Milky Way turn.</span></div></div>
     <canvas id="mwStrip" class="strip" aria-label="Tonight: darkness, Moon and Milky Way core height"></canvas>
@@ -684,61 +685,75 @@ function drawLightStrip() {
   g.fillStyle = '#fff'; g.fillRect(X(state.date) - 1, 0, 2, band);
 }
 
-function renderPanels() {
-  const c = cache; if (!c.sun) return;
-  const top = [mwCard(c), lightCard(c)];
-  const rest = [];
+function subjectHtml(c) {
+  if (!state.black) return card('Camera → subject', '#fff', `<div class="sub">Switch “Tap places” to Subject and tap the map to place the Black Pin. You'll get distance, direction, the angle to the subject's top, and a search for when the Sun or Moon lines up with it.</div>`);
+  const d = geo.distance(state.red, state.black);
+  const az = geo.bearing(state.red, state.black);
+  const h1 = state.hRed.ground + state.hRed.offset;
+  const h2 = state.hBlack.ground + state.hBlack.offset;
+  const ang = geo.elevationAngle(h1, h2, d);
+  const moonW = d * Math.tan(c.moonI.diamDeg * Math.PI / 180);
+  const sunW = d * Math.tan(astro.SUN_DIAM_DEG * Math.PI / 180);
+  return card('Camera → subject', '#fff', `
+    <dl class="kv">
+      <dt>Distance</dt><dd>${geo.fmtDist(d)}</dd>
+      <dt>Direction</dt><dd>${fmtAz(az)}</dd>
+      <dt>Subject top at</dt><dd>${ang.toFixed(2)}° up</dd>
+      <dt>Moon width there</dt><dd>${geo.fmtDist(moonW)}</dd>
+    </dl>
+    <details class="more"><summary>Heights and line of sight (rough)</summary>
+    ${losHtml()}
+    <label><span>Camera ground elevation (m)${state.hRed.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hRedG" value="${state.hRed.ground}" inputmode="decimal"></label>
+    <label>Camera height above ground (m) <input type="number" id="hRedO" value="${state.hRed.offset}" inputmode="decimal"></label>
+    <label><span>Subject ground elevation (m)${state.hBlack.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hBlackG" value="${state.hBlack.ground}" inputmode="decimal"></label>
+    <label><span>Subject height above its ground (m)<small>e.g. a building or tree</small></span> <input type="number" id="hBlackO" value="${state.hBlack.offset}" inputmode="decimal"></label>
+    <div class="sub">Sun width there: ${geo.fmtDist(sunW)}</div>
+    </details>
+    <div class="row"><button id="alignBtn" class="primary">Find Moon/Sun over subject</button><button id="clearBlack">Remove</button></div>`);
+}
 
-  if (state.black) {
-    const d = geo.distance(state.red, state.black);
-    const az = geo.bearing(state.red, state.black);
-    const h1 = state.hRed.ground + state.hRed.offset;
-    const h2 = state.hBlack.ground + state.hBlack.offset;
-    const ang = geo.elevationAngle(h1, h2, d);
-    const moonW = d * Math.tan(c.moonI.diamDeg * Math.PI / 180);
-    const sunW = d * Math.tan(astro.SUN_DIAM_DEG * Math.PI / 180);
-    rest.push(card('Camera → subject', '#fff', `
-      <dl class="kv">
-        <dt>Distance</dt><dd>${geo.fmtDist(d)}</dd>
-        <dt>Direction</dt><dd>${fmtAz(az)}</dd>
-        <dt>Subject top at</dt><dd>${ang.toFixed(2)}° up</dd>
-        <dt>Moon width there</dt><dd>${geo.fmtDist(moonW)}</dd>
-      </dl>
-      <details class="more"><summary>Heights and line of sight (rough)</summary>
-      ${losHtml()}
-      <label><span>Camera ground elevation (m)${state.hRed.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hRedG" value="${state.hRed.ground}" inputmode="decimal"></label>
-      <label>Camera height above ground (m) <input type="number" id="hRedO" value="${state.hRed.offset}" inputmode="decimal"></label>
-      <label><span>Subject ground elevation (m)${state.hBlack.auto ? '<small>from terrain data</small>' : ''}</span> <input type="number" id="hBlackG" value="${state.hBlack.ground}" inputmode="decimal"></label>
-      <label><span>Subject height above its ground (m)<small>e.g. a building or tree</small></span> <input type="number" id="hBlackO" value="${state.hBlack.offset}" inputmode="decimal"></label>
-      <div class="sub">Sun width there: ${geo.fmtDist(sunW)}</div>
-      </details>
-      <div class="row"><button id="alignBtn" class="primary">Find Moon/Sun over subject</button><button id="clearBlack">Remove</button></div>`,
-      { id: 'subject', summary: `${geo.fmtDist(d)} away · ${geo.compass(az)}` }));
-  } else {
-    rest.push(card('Camera → subject', '#fff', `<div class="sub">Switch “Tap places” to Subject and tap the map to place the Black Pin. You'll get distance, direction, the angle to the subject's top, and a search for when the Sun or Moon lines up with it.</div>`,
-      { id: 'subject', summary: 'No subject placed' }));
-  }
-
-  rest.push(weatherCard(c));
-  rest.push(skyui.card(c, card));
-  rest.push(showerCard(c));
-  rest.push(eclipseCard(c));
-  rest.push(planetCard(c));
+function moonShadowHtml(c) {
   const sh = astro.shadow(state.shadowH, c.sun);
-  rest.push(card('Moon phases and shadows', 'var(--moon)', `
+  return card('Moon phases and shadows', 'var(--moon)', `
     <dl class="kv">${c.quarters.map((q) => `<dt>${q.name}</dt><dd>${DateTime.fromJSDate(q.date, { zone: state.zone }).toFormat('ccc d LLL, HH:mm')}</dd>`).join('')}</dl>
     <label>Shadow of an object (m high) <input type="number" id="shH" value="${state.shadowH}" inputmode="decimal"></label>
-    ${sh ? `<div class="sub">Shadow ${geo.fmtDist(sh.length)} long, pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon: no shadow.</div>'}`,
-    { id: 'phases', summary: `Next: ${c.quarters[0].name} ${DateTime.fromJSDate(c.quarters[0].date, { zone: state.zone }).toFormat('d LLL')}` }));
+    ${sh ? `<div class="sub">Shadow ${geo.fmtDist(sh.length)} long, pointing ${fmtAz(sh.az)}</div>` : '<div class="sub">Sun is below the horizon: no shadow.</div>'}`);
+}
 
-  $('dynTop').innerHTML = top.join('');
+// The side panel holds only the Milky Way card; everything else lives in the
+// Targets sheet (and the subject details in the Camera sheet).
+let tgTab = 'deep';
+function renderTargets() {
+  const c = cache; if (!c.sun || !$('dlgSky').open || tgTab === 'deep') return;
+  const html = { planets: planetCard, meteors: showerCard, eclipses: eclipseCard, moon: moonShadowHtml, weather: weatherCard }[tgTab](c);
+  $('tgOther').innerHTML = html;
+  $('tgOther').querySelectorAll('details.fold').forEach((d) => (d.open = true));
+  bindPanelInputs();
+}
+function renderSubject() {
+  if (!cache.sun || !$('dlgCam').open) return;
+  $('subjBox').innerHTML = subjectHtml(cache);
+  bindPanelInputs();
+  drawProfile();
+}
+function setTargetTab(t) {
+  tgTab = t;
+  document.querySelectorAll('.tgtabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); });
+  $('tgDeep').hidden = t !== 'deep';
+  $('tgOther').hidden = t === 'deep';
+  renderTargets();
+}
+
+function renderPanels() {
+  const c = cache; if (!c.sun) return;
+  $('dynTop').innerHTML = mwCard(c);
+  $('dyn').innerHTML = '';
   if (peekInfo) $('peekSum').innerHTML = `<span class="badge ${peekInfo.cls}">${peekInfo.label}</span><span class="t">Milky Way · ${peekInfo.win}</span><span class="more">Details</span>`;
-  $('dyn').innerHTML = rest.join('');
   bindPanelInputs();
   bindFolds();
   drawMwStrip();
-  drawLightStrip();
-  drawProfile();
+  renderTargets();
+  renderSubject();
 }
 
 // ---------- Eclipses ----------
@@ -913,16 +928,17 @@ function bindPanelInputs() {
   num('hBlackG', (v) => { state.hBlack.ground = v; state.hBlack.auto = false; updateTerrain(false); });
   num('hBlackO', (v) => { state.hBlack.offset = v; updateTerrain(false); });
   num('shH', (v) => (state.shadowH = v));
-  $('dyn').querySelectorAll('[data-go-time]').forEach((b) => (b.onclick = () => setDate(new Date(+b.dataset.goTime))));
-  $('dyn').querySelectorAll('[data-go-pin]').forEach((b) => (b.onclick = () => {
+  const scope = (sel) => document.querySelectorAll(`#panels ${sel}, #tgOther ${sel}, #subjBox ${sel}`);
+  scope('[data-go-time]').forEach((b) => (b.onclick = () => setDate(new Date(+b.dataset.goTime))));
+  scope('[data-go-pin]').forEach((b) => (b.onclick = () => {
+    $('dlgSky').close();
     const [la, lo, t] = b.dataset.goPin.split(',').map(Number);
     state.date = new Date(t); setRed({ lat: la, lon: lo }, true); syncTimeInputs();
     map.flyTo({ center: [lo, la], zoom: 6 });
   }));
-  $('panels').querySelectorAll('[data-go-time]').forEach((b) => (b.onclick = () => setDate(new Date(+b.dataset.goTime))));
   const ac = $('aimCore'); if (ac) ac.onclick = () => { state.gear.aim = 'core'; persist(); refresh(); toast('Camera pointed at the Milky Way core'); };
-  const os = $('dyn').querySelector('[data-open-sky]'); if (os) os.onclick = () => skyui.open();
-  const al = $('alignBtn'); if (al) al.onclick = () => { openFind(); useBlackForFind(); };
+  scope('[data-open-sky]').forEach((b) => (b.onclick = () => skyui.open()));
+  const al = $('alignBtn'); if (al) al.onclick = () => { $('dlgCam').close(); openFind(); useBlackForFind(); };
   const cb = $('clearBlack'); if (cb) cb.onclick = () => { state.black = null; blackMk.remove(); refresh(); };
 }
 
@@ -1344,6 +1360,9 @@ function init() {
   account.init({ toast, onChange: (keys) => { if (keys.includes('plans') && $('dlgPlans').open) renderPlans(); } });
 
   initDock();
+  document.querySelectorAll('.tgtabs button').forEach((b) => (b.onclick = () => setTargetTab(b.dataset.tab)));
+  new MutationObserver(() => { if ($('dlgSky').open) renderTargets(); }).observe($('dlgSky'), { attributes: true, attributeFilter: ['open'] });
+  new MutationObserver(() => renderSubject()).observe($('dlgCam'), { attributes: true, attributeFilter: ['open'] });
   // Start screen: at least ~1.3 s from page start, gone once the map has drawn (or after 4 s).
   const hideSplash = () => {
     const el = $('splash'); if (!el || el.classList.contains('out')) return;

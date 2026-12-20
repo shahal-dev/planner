@@ -1,5 +1,5 @@
 // Offline support: app files are cached; map and terrain tiles you've viewed are kept for offline use.
-const APP = 'pp-app-v15';
+const APP = 'pp-app-v16';
 const TILES = 'pp-tiles-v1';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'data/dso.json',

@@ -49,7 +49,7 @@
   <button id="btnAcct" class="icon acct" aria-label="Account" title="Sign in"></button>
   <nav class="tools" aria-label="Tools">
     <button id="btnCam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Camera</span></button>
-    <button id="btnSky"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="1.8"/></svg><span>Deep sky</span></button>
+    <button id="btnSky"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="1.8"/></svg><span>Targets</span></button>
     <button id="btnFind"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Find</span></button>
     <button id="btnLayers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></svg><span>Layers</span></button>
     <button id="btnPlans"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span>Plans</span></button>
@@ -111,7 +111,7 @@
     </div>
     <div class="cards">
       <div id="dynTop"></div>
-      <section id="camSum" class="card"></section>
+      <section id="camSum" class="card" hidden></section>
       <div id="dyn"></div>
     </div>
   </aside>
@@ -177,11 +177,22 @@
 <dialog id="dlgCam" class="dlg">
   <div class="dlghead"><h2>Camera and lens</h2><button id="camClose" class="primary">Done</button></div>
   <section id="gearCard" class="gear"></section>
+  <div id="subjBox" class="subjbox"></div>
 </dialog>
 
 <!-- Dialogs -->
 <dialog id="dlgSky" class="dlg wide">
-  <div class="dlghead"><h2>Deep-sky targets</h2><button id="skyClose" class="primary">Done</button></div>
+  <div class="dlghead"><h2>Targets</h2><button id="skyClose" class="primary">Done</button></div>
+  <div class="seg tgtabs" role="tablist" aria-label="Kinds of target">
+    <button type="button" role="tab" data-tab="deep" class="on">Deep sky</button>
+    <button type="button" role="tab" data-tab="planets">Planets</button>
+    <button type="button" role="tab" data-tab="meteors">Meteors</button>
+    <button type="button" role="tab" data-tab="eclipses">Eclipses</button>
+    <button type="button" role="tab" data-tab="moon">Moon</button>
+    <button type="button" role="tab" data-tab="weather">Weather</button>
+  </div>
+  <div id="tgOther" class="tgother" hidden></div>
+  <div id="tgDeep">
   <div id="skyDetail"></div>
   <div class="skyfilters">
     <input id="skyQ" type="search" placeholder="Search M31, Orion, NGC 7000…" aria-label="Search targets">
@@ -191,6 +202,7 @@
   </div>
   <p id="skyWin" class="hint"></p>
   <div id="skyList" class="findout"></div>
+  </div>
 </dialog>
 
 <dialog id="dlgLayers" class="dlg">
