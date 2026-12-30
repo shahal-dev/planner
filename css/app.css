@@ -593,3 +593,11 @@ a.about-row[href] b { color: var(--tint); }
   .dlghead { top: -8px; margin: -8px -16px 10px; padding: 18px 16px 10px; }
   .dlg > .dlghead { margin-top: -8px; }
 }
+
+/* 3D / AR top bar on phones: the date line gets its own row, buttons below it */
+@media (max-width: 820px) {
+  .artop > span:first-child { flex: 1 1 100%; }
+  .artop button { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  .r3src { top: calc(104px + var(--safe-t)); }
+  .armsg { top: calc(124px + var(--safe-t)); }
+}
