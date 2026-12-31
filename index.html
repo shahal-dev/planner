@@ -46,6 +46,7 @@
   </form>
   <button id="btnGps" class="icon" title="Put the camera pin at my location" aria-label="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   <button id="btnCal" class="icon" title="Month calendar" aria-label="Month calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></button>
+  <button id="btnHelp" class="icon" aria-label="How Starpin works" title="How Starpin works (2-minute video)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17h.01"/></svg></button>
   <button id="btnAcct" class="icon acct" aria-label="Account" title="Sign in"></button>
   <nav class="tools" aria-label="Tools">
     <button id="btnCam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Camera</span></button>
@@ -309,6 +310,14 @@
   <details class="about-credits"><summary>Data and open-source credits</summary>
     <p class="hint">Sun, Moon and planets: Astronomy Engine. Maps: Esri World Imagery, OpenStreetMap, OpenTopoMap, OpenFreeMap. Night lights: NASA Black Marble (GIBS). Terrain: AWS Terrain Tiles. Weather: Open-Meteo. Deep-sky catalogue: OpenNGC (CC BY-SA 4.0). 3D: CesiumJS and Cesium ion. Map engine: MapLibre GL JS. Design: apple-liquid-glass skill (MIT).</p>
   </details>
+</dialog>
+
+<dialog id="dlgGuide" class="dlg">
+  <div class="dlghead"><h2>How Starpin works</h2><button id="guideClose" class="primary">Done</button></div>
+  <video id="guideVideo" class="guidevid" controls playsinline preload="none" poster="guide/tutorial.jpg">
+    <source src="guide/tutorial.mp4" type="video/mp4">
+  </video>
+  <p class="hint">A 2-minute walk-through: choose your spot, pick the time, set your camera, explore the sky, and save your plan.</p>
 </dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>

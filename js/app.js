@@ -1398,6 +1398,11 @@ function init() {
       (p) => { setRed({ lat: p.coords.latitude, lon: p.coords.longitude }, true); if (p.coords.altitude != null) { state.hRed.ground = Math.round(p.coords.altitude); } },
       () => toast('Could not get your location.'), { enableHighAccuracy: true, timeout: 10000 });
   };
+  // How it works
+  $('btnHelp').onclick = () => { $('dlgGuide').showModal(); $('guideVideo').play().catch(() => {}); };
+  $('guideClose').onclick = () => $('dlgGuide').close();
+  $('dlgGuide').addEventListener('close', () => $('guideVideo').pause());
+
   // Coffee and credits
   const YOUTUBE_URL = '';   // Project Quasar channel link goes here
   if (YOUTUBE_URL) $('aboutYt').href = YOUTUBE_URL; else $('aboutYt').removeAttribute('href');

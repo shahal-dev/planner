@@ -1,6 +1,6 @@
 # Starpin
 
-Live at **https://starpin-app.vercel.app**
+Live at **https://starpin-app.vercel.app** · 2-minute video guide: the **?** button in the app, or `guide/tutorial.mp4`.
 
 Starpin is a free, browser-based photo planner: Sun, Moon and Milky Way positions on a map for any place and time. Version 0.1 covers the core of the PhotoPills Planner.
 

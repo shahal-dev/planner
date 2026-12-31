@@ -601,3 +601,7 @@ a.about-row[href] b { color: var(--tint); }
   .r3src { top: calc(104px + var(--safe-t)); }
   .armsg { top: calc(124px + var(--safe-t)); }
 }
+
+/* How it works */
+.guidevid { display: block; width: 100%; max-height: 70dvh; aspect-ratio: 9 / 16; margin: 0 auto 8px; border-radius: 20px; background: #000; object-fit: contain; }
+#dlgGuide { width: min(440px, 94vw); }
