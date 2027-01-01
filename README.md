@@ -103,3 +103,7 @@ Base map tiles come from public servers with usage policies: OpenStreetMap's til
 Sign in with Google (person icon at the top) to keep your Cesium token, plans, camera presets, custom gear and settings in your account and get them on every device. Without signing in, everything stays in the browser as before.
 
 It uses Firebase Authentication and Cloud Firestore on the free Spark plan; no server of our own. Each user's data is one record at `planner_users/{uid}`, and `firestore.rules` lets only that user read or write it. Paste those rules into Firebase console → Firestore Database → Rules. The Firebase web config in `js/account.js` is not a secret. `vendor/firebase.js` is a bundle of the Firebase JS SDK 13.5.1 (auth + firestore/lite).
+
+## Free 3D view (no account)
+
+Without a Cesium token, 3D shows real terrain (AWS Terrain Tiles, fed to Cesium through a custom height provider) and OpenStreetMap buildings fetched from the Overpass API around the camera and along the line to the subject. Heights come from OSM `height` / `building:levels` tags, otherwise a typical value for the building type. Sun, Moon and Milky Way core labels say when a building or a hill hides them, and the frame warns when the subject is hidden. Idea suggested by Gavv000's 3D photo planner; the code here is written independently.

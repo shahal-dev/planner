@@ -3,6 +3,7 @@
 // With a free Cesium ion token (kept in this browser): Google Photorealistic 3D Tiles via Cesium ion,
 // falling back to Cesium World Terrain + Cesium OSM Buildings. Without a token: flat satellite ground.
 import * as geo from './geo.js';
+import * as free3d from './free3d.js';
 import * as milkyway from './milkyway.js';
 import * as terrain from './terrain.js';
 
@@ -87,11 +88,40 @@ async function open() {
   $('r3Time').value = Math.max(0, Math.min(1439, mins));
   const a = ctx.aim();
   view = { az: a.az, alt: a.alt };
-  start();
+  await start();
+  if (source === 'free' && free3d.needsReload(ctx.state.red, ctx.state.black)) loadFree();
+}
+
+// Free 3D: buildings near the camera and towards the subject, and the hills around.
+let blocks = {};
+async function loadFree() {
+  if (!viewer) return;
+  const st = ctx.state;
+  $('r3Status').textContent = 'Loading buildings from OpenStreetMap…';
+  try {
+    const n = await free3d.loadBuildings(viewer, st.red, st.black);
+    $('r3Status').textContent = n ? `${n} buildings loaded from OpenStreetMap. Heights are estimates where OpenStreetMap has none.` : 'No buildings mapped around here in OpenStreetMap.';
+  } catch {
+    $('r3Status').textContent = 'OpenStreetMap is busy, so no buildings yet. Close and reopen 3D in a minute.';
+  }
+  if (camH != null) await free3d.prepareHorizon(st.red, camH);
+  computeBlocks();
+}
+function computeBlocks() {
+  blocks = {};
+  if (source !== 'free' || camH == null) return;
+  const c = ctx.cache, st = ctx.state;
+  for (const [k, p] of [['sun', c.sun], ['moon', c.moon], ['core', c.gc]]) if (p && p.alt > -2) blocks[k] = free3d.blocker(st.red, camH, p.az, p.alt);
+  if (st.black) {
+    const d = geo.distance(st.red, st.black);
+    const top = geo.elevationAngle(camH, (st.hBlack.ground || 0) + (st.hBlack.offset || 0), d);
+    blocks.subject = free3d.blocker(st.red, camH, geo.bearing(st.red, st.black), top, d);
+  }
 }
 
 function rebuild() {
   if (viewer) { viewer.destroy(); viewer = null; tileset = null; }
+  free3d.forget(); blocks = {};
   start();
 }
 
@@ -119,7 +149,9 @@ async function start() {
     viewer = new C.Viewer('r3Box', {
       baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
       navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
-      selectionIndicator: false, requestRenderMode: false, ...(terrainProvider ? { terrainProvider } : {}),
+      selectionIndicator: false, requestRenderMode: false,
+      // no token (or it failed): free terrain from the AWS tiles
+      terrainProvider: terrainProvider || free3d.terrainProvider(C),
     });
     viewer.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
       url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -140,7 +172,7 @@ async function start() {
       if (mode === 'fly' && placing) placeAt(e.position);
     }, C.ScreenSpaceEventType.LEFT_CLICK);
     redEnt = null; blackEnt = null;
-    source = terrainProvider ? 'terrain' : 'flat';
+    source = terrainProvider ? 'terrain' : 'free';
     if (token) {
       $('r3Status').textContent = 'Loading 3D buildings…';
       try {
@@ -152,14 +184,15 @@ async function start() {
         try { tileset = await C.createOsmBuildingsAsync(); sc.primitives.add(tileset); source = 'osm'; } catch { /* keep terrain only */ }
       }
     }
-    if (token && source === 'flat') $('r3Status').textContent = 'Cesium did not accept that token. Check it in 3D settings.';
+    if (token && source === 'free') $('r3Status').textContent = 'Cesium did not accept that token, so this is the free 3D view. Check the token in 3D settings.';
     else if (source === 'osm' || source === 'terrain') $('r3Status').textContent = 'Google 3D tiles not available with this token (add them in Cesium Asset Depot). Showing terrain and buildings.';
     $('r3Source').textContent = {
       google: '3D: Google photorealistic (via Cesium ion)',
       osm: '3D: terrain + OpenStreetMap buildings (Cesium ion)',
       terrain: '3D: terrain only (Cesium ion)',
-      flat: 'Flat ground · add a free Cesium token for 3D',
+      free: '3D: terrain (AWS Terrain Tiles) + buildings © OpenStreetMap contributors',
     }[source];
+    if (source === 'free') loadFree();
   }
   viewer.useDefaultRenderLoop = true;
   setMode('camera');
@@ -173,7 +206,11 @@ async function groundHeight() {
   const C = window.Cesium, r = ctx.state.red;
   const off = Math.max(1.5, ctx.state.hRed.offset);
   camH = off;
-  if (source === 'flat') { $('r3Status').textContent = ''; return; }
+  if (source === 'free') {
+    const e = await terrain.elevation(r, 14).catch(() => null);
+    camH = (e ?? ctx.state.hRed.ground ?? 0) + off; surfOffset = 0;
+    return;
+  }
   $('r3Status').textContent = 'Finding the ground at the camera pin…';
   camH = (ctx.state.hRed.ground || 0) + 40; placeCamera();
   try {
@@ -197,6 +234,7 @@ function syncClock() {
   sky.show = sa > -14;
   const dt = luxon.DateTime.fromJSDate(ctx.state.date, { zone: ctx.state.zone });
   $('r3When').textContent = dt.toFormat('ccc d LLL yyyy, HH:mm');
+  computeBlocks();
 }
 
 function frame() {
@@ -307,12 +345,14 @@ async function placeAt(screenPos) {
     if (e != null && source !== 'flat') surfOffset = h - e;
     $('r3Status').textContent = 'Camera moved here. Press “Back to camera” to look from this spot.';
     if (orbiting === 'red') setTimeout(() => orbit('red'), 50);
+    if (source === 'free' && free3d.needsReload(ctx.state.red, ctx.state.black)) loadFree();
   } else if (placing === 'black') {
     blackH = source === 'flat' ? null : { ...p, h };
     const e = await terrain.elevation(p).catch(() => null);
     if (e != null) ctx.state.hBlack.ground = Math.round(e);
     if (source !== 'flat' && e != null) ctx.state.hBlack.offset = Math.max(0, Math.round(h - surfOffset - e));
     ctx.placeBlack(p);
+    if (source === 'free') { if (free3d.needsReload(ctx.state.red, ctx.state.black)) loadFree(); else computeBlocks(); }
     $('r3Status').textContent = source !== 'flat'
       ? `Subject placed. Its top is about ${ctx.state.hBlack.offset} m above the ground, taken from the 3D model.`
       : 'Subject placed.';
@@ -375,6 +415,7 @@ function overlay() {
   g.fillStyle = '#000000a0';
   g.fillRect(0, 0, f.W, y0); g.fillRect(0, y0 + f.fh, f.W, f.H - y0 - f.fh);
   g.fillRect(0, y0, x0, f.fh); g.fillRect(x0 + f.fw, y0, f.W - x0 - f.fw, f.fh);
+  const why = (k) => { const b = blocks[k]; return !b ? '' : b.kind === 'building' ? ' · behind a building' : ' · behind a hill'; };
   const label = (p, text, color) => {
     if (!p || p.alt < -5) return;
     const a = p.az * D2R, h = p.alt * D2R;
@@ -388,9 +429,13 @@ function overlay() {
     g.font = '600 12px system-ui'; g.fillStyle = color; g.fillText(text, s.x + 18, s.y + 4);
   };
   const c = ctx.cache;
-  label(c.sun, 'Sun', '#ffd23f');
-  label(c.moon, `Moon ${Math.round(c.moonI.illum * 100)}%`, '#e9eef5');
-  if (c.sun.alt < -12) label(c.gc, 'Milky Way core', '#d9c2ff');
+  label(c.sun, 'Sun' + why('sun'), '#ffd23f');
+  label(c.moon, `Moon ${Math.round(c.moonI.illum * 100)}%` + why('moon'), '#e9eef5');
+  if (c.sun.alt < -12) label(c.gc, 'Milky Way core' + why('core'), '#d9c2ff');
+  if (blocks.subject) {
+    g.font = '600 12px system-ui'; g.fillStyle = '#ffcf6e';
+    g.fillText(`Subject hidden ${blocks.subject.kind === 'building' ? `behind a building ${Math.round(blocks.subject.dist)} m away` : 'behind a hill'}`, x0 + 8, y0 + f.fh - 10);
+  }
   g.font = '600 12px system-ui'; g.fillStyle = '#fff';
   g.fillText(`${ctx.state.gear.focal} mm · ${f.o.hfov.toFixed(1)}° × ${f.o.vfov.toFixed(1)}°`, x0 + 8, y0 + 18);
 }

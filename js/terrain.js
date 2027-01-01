@@ -145,8 +145,7 @@ export async function grid(west, south, east, north, w, h, z) {
     pts.push({ lat: north - (north - south) * j / (h - 1), lon: west + (east - west) * i / (w - 1) });
   }
   // Load the few tiles that cover the rectangle (corners + centre are enough at these zooms).
-  await ensure([pts[0], pts[w - 1], pts[pts.length - w], pts[pts.length - 1], pts[Math.floor(pts.length / 2)]], z);
-  await ensure(pts.filter((_, k) => k % 7 === 0), z);
+  await ensure(pts, z);   // ensure() only fetches each covering tile once
   const out = new Float32Array(w * h);
   for (let k = 0; k < pts.length; k++) {
     const e = sampleLoaded(pts[k].lat, Math.max(-179.999, Math.min(179.999, pts[k].lon)), z);
