@@ -97,12 +97,12 @@ let blocks = {};
 async function loadFree() {
   if (!viewer) return;
   const st = ctx.state;
-  $('r3Status').textContent = 'Loading buildings from OpenStreetMap…';
+  $('r3Status').textContent = 'Loading buildings…';
   try {
     const n = await free3d.loadBuildings(viewer, st.red, st.black);
-    $('r3Status').textContent = n ? `${n} buildings loaded from OpenStreetMap. Heights are estimates where OpenStreetMap has none.` : 'No buildings mapped around here in OpenStreetMap.';
+    $('r3Status').textContent = n ? `${n} buildings loaded from OpenStreetMap. Heights are estimates where none are mapped.` : 'No buildings mapped around here in OpenStreetMap.';
   } catch {
-    $('r3Status').textContent = 'OpenStreetMap is busy, so no buildings yet. Close and reopen 3D in a minute.';
+    $('r3Status').textContent = 'Could not load buildings right now. Close and reopen 3D to try again.';
   }
   if (camH != null) await free3d.prepareHorizon(st.red, camH);
   computeBlocks();
@@ -190,7 +190,7 @@ async function start() {
       google: '3D: Google photorealistic (via Cesium ion)',
       osm: '3D: terrain + OpenStreetMap buildings (Cesium ion)',
       terrain: '3D: terrain only (Cesium ion)',
-      free: '3D: terrain (AWS Terrain Tiles) + buildings © OpenStreetMap contributors',
+      free: '3D: terrain (AWS Terrain Tiles) + buildings © OpenStreetMap contributors via OpenFreeMap',
     }[source];
     if (source === 'free') loadFree();
   }

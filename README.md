@@ -106,4 +106,4 @@ It uses Firebase Authentication and Cloud Firestore on the free Spark plan; no s
 
 ## Free 3D view (no account)
 
-Without a Cesium token, 3D shows real terrain (AWS Terrain Tiles, fed to Cesium through a custom height provider) and OpenStreetMap buildings fetched from the Overpass API around the camera and along the line to the subject. Heights come from OSM `height` / `building:levels` tags, otherwise a typical value for the building type. Sun, Moon and Milky Way core labels say when a building or a hill hides them, and the frame warns when the subject is hidden. Idea suggested by Gavv000's 3D photo planner; the code here is written independently.
+Without a Cesium token, 3D shows real terrain (AWS Terrain Tiles, fed to Cesium through a custom height provider) and OpenStreetMap buildings from OpenFreeMap's vector tiles around the camera and along the line to the subject. Heights come from the tiles' `render_height` (worked out from OSM tags). Sun, Moon and Milky Way core labels say when a building or a hill hides them, and the frame warns when the subject is hidden. Idea suggested by Gavv000's 3D photo planner; the code here is written independently.

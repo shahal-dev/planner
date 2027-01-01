@@ -1,5 +1,5 @@
 // Free 3D scene, no account needed: real terrain from the AWS Terrain Tiles and
-// OpenStreetMap buildings fetched around the camera and along the line to the subject.
+// OpenStreetMap buildings (via OpenFreeMap) around the camera and towards the subject.
 // Also answers "is the Moon / core / subject hidden behind a building or a hill?".
 import * as terrain from './terrain.js';
 import * as geo from './geo.js';
@@ -22,84 +22,72 @@ export function terrainProvider(C) {
 }
 
 // ---------- buildings ----------
-let buildings = [];          // [{ring:[{lat,lon}], h, min, ground, id}]
+// OpenStreetMap buildings from OpenFreeMap's vector tiles (heights already worked out),
+// around the camera, along the line to the subject and around the subject.
+let buildings = [];          // [{ring:[{lat,lon}], c, h, min, ground}]
 let loadedFor = null;        // pins the current set was fetched for
-let entities = [];
+let prim = null;
 
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
-function heightOf(t) {
-  const h = num(t.height) ?? (num(t['building:levels']) != null ? num(t['building:levels']) * 3.2 + 1.5 : null);
-  if (h != null) return h;
-  if (t.man_made === 'tower' || t.building === 'tower') return 30;
-  if (['church', 'cathedral'].includes(t.building)) return 18;
-  if (['house', 'detached', 'garage', 'shed', 'hut', 'bungalow'].includes(t.building)) return 6;
-  return 9;
-}
-const minOf = (t) => num(t.min_height) ?? (num(t['building:min_level']) != null ? num(t['building:min_level']) * 3.2 : 0);
-
-// Point in polygon (ray casting) on lat/lon.
-function inside(p, ring) {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i], b = ring[j];
-    if ((a.lat > p.lat) !== (b.lat > p.lat) && p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon) c = !c;
-  }
-  return c;
-}
 const centroid = (ring) => ({ lat: ring.reduce((s, p) => s + p.lat, 0) / ring.length, lon: ring.reduce((s, p) => s + p.lon, 0) / ring.length });
 
-// The area to ask OpenStreetMap about: a box round the camera, plus a strip to the subject.
-function areas(red, black) {
-  const box = (c, r) => {
-    const n = geo.destination(c, 0, r), s = geo.destination(c, 180, r), e = geo.destination(c, 90, r), w = geo.destination(c, 270, r);
-    return `${s.lat.toFixed(6)},${w.lon.toFixed(6)},${n.lat.toFixed(6)},${e.lon.toFixed(6)}`;
-  };
-  const out = [{ bbox: box(red, 600) }];
+function areaTest(red, black) {
+  const tests = [(p) => geo.distance(red, p) < 500];
+  const pts = [red];
   if (black) {
-    const d = geo.distance(red, black);
-    if (d > 400 && d < 8000) {
-      const az = geo.bearing(red, black), half = 120;
-      const pts = [
-        geo.destination(geo.destination(red, az, 0), az - 90, half), geo.destination(geo.destination(red, az, d + 150), az - 90, half),
-        geo.destination(geo.destination(red, az, d + 150), az + 90, half), geo.destination(geo.destination(red, az, 0), az + 90, half),
-      ];
-      out.push({ poly: pts.map((p) => `${p.lat.toFixed(6)} ${p.lon.toFixed(6)}`).join(' ') });
+    const d = geo.distance(red, black), az = geo.bearing(red, black);
+    if (d < 8000) {
+      tests.push((p) => {
+        const dd = geo.distance(red, p), a = (geo.bearing(red, p) - az) * D2R;
+        const along = dd * Math.cos(a), across = Math.abs(dd * Math.sin(a));
+        return along > 0 && along < d + 150 && across < 120;
+      });
+      for (let t = 300; t < d; t += 300) pts.push(geo.destination(red, az, t));
     }
-    if (d >= 400) out.push({ bbox: box(black, 200) });
+    tests.push((p) => geo.distance(black, p) < 200);
+    pts.push(black);
   }
-  return out;
+  return { inside: (p) => tests.some((f) => f(p)), pts };
 }
 
-async function query(red, black) {
-  const sel = (f) => ['way["building"]', 'way["building:part"]', 'relation["building"]', 'way["man_made"="tower"]']
-    .map((k) => `${k}(${f.bbox ?? `poly:"${f.poly}"`});`).join('');
-  const q = `[out:json][timeout:40];(${areas(red, black).map(sel).join('')});out tags geom;`;
-  for (const url of OVERPASS) {
-    try {
-      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }) });
-      if (r.ok) return (await r.json()).elements || [];
-    } catch { /* try the next server */ }
-  }
-  throw new Error('OpenStreetMap is busy');
+let tileUrl = null, vt = null;
+const TZ = 14;
+function tileOf(p) {
+  const n = 2 ** TZ, r = p.lat * D2R;
+  return [Math.floor((p.lon + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)];
 }
 
-function toBuildings(els) {
+async function fetchBuildings(red, black) {
+  if (!vt) vt = await import('../vendor/vectortile.js');
+  if (!tileUrl) tileUrl = (await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0];
+  const area = areaTest(red, black);
+  const keys = new Set();
+  for (const p of area.pts) for (const az of [0, 45, 90, 135, 180, 225, 270, 315]) for (const d of [0, 250, 500]) keys.add(tileOf(geo.destination(p, az, d)).join('/'));
   const list = [];
-  const seen = new Set();
-  for (const e of els) {
-    if (seen.has(e.type + e.id)) continue; seen.add(e.type + e.id);
-    const t = e.tags || {};
-    const rings = e.type === 'way' ? [e.geometry]
-      : (e.members || []).filter((m) => m.role === 'outer' && m.geometry && m.geometry.length > 3).map((m) => m.geometry);
-    for (const g of rings) {
-      if (!g || g.length < 4) continue;
-      const ring = g.map((p) => ({ lat: p.lat, lon: p.lon }));
-      list.push({ ring, h: heightOf(t), min: minOf(t), part: !!t['building:part'], c: centroid(ring) });
+  let ok = 0;
+  await Promise.all([...keys].map(async (k) => {
+    const [x, y] = k.split('/').map(Number);
+    const r = await fetch(tileUrl.replace('{z}', TZ).replace('{x}', x).replace('{y}', y)).catch(() => null);
+    if (!r || !r.ok) return;
+    ok++;
+    const tile = new vt.VectorTile(new vt.Pbf(new Uint8Array(await r.arrayBuffer())));
+    const layer = tile.layers.building;
+    if (!layer) return;
+    for (let i = 0; i < layer.length; i++) {
+      const f = layer.feature(i), pr = f.properties;
+      if (pr.hide_3d) continue;
+      const gj = f.toGeoJSON(x, y, TZ).geometry;
+      const polys = gj.type === 'Polygon' ? [gj.coordinates] : gj.type === 'MultiPolygon' ? gj.coordinates : [];
+      for (const poly of polys) {
+        const ring = poly[0].map(([lon, lat]) => ({ lat, lon }));
+        if (ring.length < 4) continue;
+        const c = centroid(ring);
+        if (area.inside(c)) list.push({ ring, c, h: num(pr.render_height) ?? 9, min: num(pr.render_min_height) ?? 0 });
+      }
     }
-  }
-  // A building drawn in detail as parts: keep the parts, drop its outline.
-  const parts = list.filter((b) => b.part);
-  return list.filter((b) => b.part || !parts.some((p) => inside(p.c, b.ring)));
+  }));
+  if (!ok) throw new Error('no building tiles');
+  return list;
 }
 
 export function needsReload(red, black) {
@@ -108,34 +96,38 @@ export function needsReload(red, black) {
   return moved(loadedFor.red, red) || moved(loadedFor.black, black);
 }
 
-// Fetch and draw the buildings. Returns how many were drawn.
+// Fetch and draw the buildings as one batched primitive. Returns how many were drawn.
 export async function loadBuildings(viewer, red, black) {
   const C = window.Cesium;
   loadedFor = { red: { ...red }, black: black ? { ...black } : null };
-  const els = await query(red, black);
-  const list = toBuildings(els).slice(0, 4000);
+  let list = await fetchBuildings(red, black);
+  list.sort((a, b) => geo.distance(red, a.c) - geo.distance(red, b.c));   // nearest first in dense cities
+  list = list.slice(0, 6000);
   await Promise.all(list.map(async (b) => { b.ground = (await terrain.elevation(b.c, 14).catch(() => null)) ?? 0; }));
   clearBuildings(viewer);
-  const wall = C.Color.fromCssColorString('#d8d2c6').withAlpha(0.96);
+  const color = C.ColorGeometryInstanceAttribute.fromColor(C.Color.fromCssColorString('#d8d2c6'));
+  const instances = [];
   for (const b of list) {
-    const pos = b.ring.flatMap((p) => [p.lon, p.lat]);
-    entities.push(viewer.entities.add({
-      polygon: {
-        hierarchy: C.Cartesian3.fromDegreesArray(pos),
-        height: b.ground + b.min, extrudedHeight: b.ground + Math.max(b.h, b.min + 1),
-        material: wall, outline: false,
-      },
-    }));
+    try {
+      instances.push(new C.GeometryInstance({
+        geometry: new C.PolygonGeometry({
+          polygonHierarchy: new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(b.ring.flatMap((p) => [p.lon, p.lat]))),
+          height: b.ground + b.min, extrudedHeight: b.ground + Math.max(b.h, b.min + 1),
+          vertexFormat: C.PerInstanceColorAppearance.VERTEX_FORMAT,
+        }),
+        attributes: { color },
+      }));
+    } catch { /* skip a broken outline */ }
   }
+  if (instances.length) prim = viewer.scene.primitives.add(new C.Primitive({ geometryInstances: instances, appearance: new C.PerInstanceColorAppearance({ translucent: false }) }));
   buildings = list;
   return list.length;
 }
 
 export function clearBuildings(viewer) {
-  for (const e of entities) viewer.entities.remove(e);
-  entities = [];
+  if (prim) { viewer.scene.primitives.remove(prim); prim = null; }
 }
-export function forget() { buildings = []; loadedFor = null; entities = []; }
+export function forget() { buildings = []; loadedFor = null; prim = null; }
 
 // ---------- what blocks the view ----------
 let sky = null;   // terrain horizon around the camera

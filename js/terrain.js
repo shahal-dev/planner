@@ -20,11 +20,12 @@ function loadTile(z, x, y) {
   if (cache.has(key)) return cache.get(key);
   const p = fetch(URL(z, x, y))
     .then((r) => (r.ok ? r.blob() : null))
-    .then((b) => (b ? createImageBitmap(b) : null))
+    // No colour management: a gamma/ICC tweak of one step in red is a 256 m error.
+    .then((b) => (b ? createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null))
     .then((img) => {
       if (!img) return null;
       const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
-      const g = cv.getContext('2d', { willReadFrequently: true });
+      const g = cv.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
       g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, 256, 256).data;
       const out = new Float32Array(256 * 256);
@@ -146,10 +147,23 @@ export async function grid(west, south, east, north, w, h, z) {
   }
   // Load the few tiles that cover the rectangle (corners + centre are enough at these zooms).
   await ensure(pts, z);   // ensure() only fetches each covering tile once
-  const out = new Float32Array(w * h);
+  const raw = new Float32Array(w * h);
   for (let k = 0; k < pts.length; k++) {
     const e = sampleLoaded(pts[k].lat, Math.max(-179.999, Math.min(179.999, pts[k].lon)), z);
-    out[k] = e == null ? 0 : Math.max(0, e);
+    raw[k] = e == null ? 0 : Math.max(0, e);
+  }
+  // Remove lone spikes and pits (bad samples): a point far from the median of its neighbours.
+  const out = raw.slice();
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const nb = [];
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      if (!a && !b) continue;
+      const x = i + a, y = j + b;
+      if (x >= 0 && y >= 0 && x < w && y < h) nb.push(raw[y * w + x]);
+    }
+    nb.sort((p, q) => p - q);
+    const med = nb[nb.length >> 1], v = raw[j * w + i];
+    if (Math.abs(v - med) > 40 + 0.15 * Math.abs(med)) out[j * w + i] = med;
   }
   return out;
 }
