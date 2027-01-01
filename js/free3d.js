@@ -15,7 +15,7 @@ export function terrainProvider(C) {
     callback: async (x, y, level) => {
       if (level < 3) return new Float32Array(33 * 33);   // whole-globe tiles: flat is fine
       const r = tiling.tileXYToRectangle(x, y, level);
-      const z = Math.max(3, Math.min(14, level + 1));
+      const z = Math.max(3, Math.min(13, level));
       return terrain.grid(r.west / D2R, r.south / D2R, r.east / D2R, r.north / D2R, 33, 33, z);
     },
   });
@@ -64,6 +64,7 @@ async function fetchBuildings(red, black) {
   const keys = new Set();
   for (const p of area.pts) for (const az of [0, 45, 90, 135, 180, 225, 270, 315]) for (const d of [0, 250, 500]) keys.add(tileOf(geo.destination(p, az, d)).join('/'));
   const list = [];
+  water = { areas: [], lines: [] };
   let ok = 0;
   await Promise.all([...keys].map(async (k) => {
     const [x, y] = k.split('/').map(Number);
@@ -71,6 +72,7 @@ async function fetchBuildings(red, black) {
     if (!r || !r.ok) return;
     ok++;
     const tile = new vt.VectorTile(new vt.Pbf(new Uint8Array(await r.arrayBuffer())));
+    readWater(tile, x, y);
     const layer = tile.layers.building;
     if (!layer) return;
     for (let i = 0; i < layer.length; i++) {
@@ -88,6 +90,57 @@ async function fetchBuildings(red, black) {
   }));
   if (!ok) throw new Error('no building tiles');
   return list;
+}
+
+// Rivers, lakes and streams from the same tiles, so water shows clearly on the terrain.
+let water = { areas: [], lines: [] };
+function readWater(tile, x, y) {
+  const wa = tile.layers.water;
+  if (wa) for (let i = 0; i < wa.length; i++) {
+    const g = wa.feature(i).toGeoJSON(x, y, TZ).geometry;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const poly of polys) if (poly[0].length >= 4) water.areas.push(poly);
+  }
+  const ww = tile.layers.waterway;
+  if (ww) for (let i = 0; i < ww.length; i++) {
+    const f = ww.feature(i), cls = f.properties.class;
+    const g = f.toGeoJSON(x, y, TZ).geometry;
+    const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    const width = { river: 24, canal: 12, stream: 6, drain: 3, ditch: 3 }[cls] ?? 5;
+    for (const l of lines) if (l.length >= 2) water.lines.push({ l, width });
+  }
+}
+
+let waterPrims = [];
+function drawWater(viewer) {
+  const C = window.Cesium, sc = viewer.scene;
+  for (const p of waterPrims) sc.groundPrimitives.remove(p);
+  waterPrims = [];
+  const blue = C.Color.fromCssColorString('#3d8fd6').withAlpha(0.8);
+  const areas = [];
+  for (const poly of water.areas) {
+    try {
+      areas.push(new C.GeometryInstance({
+        geometry: new C.PolygonGeometry({
+          polygonHierarchy: new C.PolygonHierarchy(
+            C.Cartesian3.fromDegreesArray(poly[0].flat()),
+            poly.slice(1).map((h) => new C.PolygonHierarchy(C.Cartesian3.fromDegreesArray(h.flat())))),
+        }),
+        attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(blue) },
+      }));
+    } catch { /* skip */ }
+  }
+  if (areas.length) waterPrims.push(sc.groundPrimitives.add(new C.GroundPrimitive({ geometryInstances: areas, appearance: new C.PerInstanceColorAppearance({ flat: true, translucent: true }) })));
+  const lines = [];
+  for (const { l, width } of water.lines) {
+    try {
+      lines.push(new C.GeometryInstance({
+        geometry: new C.GroundPolylineGeometry({ positions: C.Cartesian3.fromDegreesArray(l.flat()), width }),
+        attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(blue) },
+      }));
+    } catch { /* skip */ }
+  }
+  if (lines.length) waterPrims.push(sc.groundPrimitives.add(new C.GroundPolylinePrimitive({ geometryInstances: lines, appearance: new C.PolylineColorAppearance() })));
 }
 
 export function needsReload(red, black) {
@@ -121,19 +174,21 @@ export async function loadBuildings(viewer, red, black) {
   }
   if (instances.length) prim = viewer.scene.primitives.add(new C.Primitive({ geometryInstances: instances, appearance: new C.PerInstanceColorAppearance({ translucent: false }) }));
   buildings = list;
+  drawWater(viewer);
   return list.length;
 }
 
 export function clearBuildings(viewer) {
   if (prim) { viewer.scene.primitives.remove(prim); prim = null; }
 }
-export function forget() { buildings = []; loadedFor = null; prim = null; }
+export function forget() { buildings = []; loadedFor = null; prim = null; waterPrims = []; }
+export function waterCount() { return water.areas.length + water.lines.length; }
 
 // ---------- what blocks the view ----------
 let sky = null;   // terrain horizon around the camera
 export async function prepareHorizon(red, eyeAsl) {
   sky = null;
-  sky = await terrain.horizon(red, eyeAsl, 30000).catch(() => null);
+  sky = await terrain.horizon(red, eyeAsl, 20000).catch(() => null);
 }
 
 // Local east/north metres from the camera.

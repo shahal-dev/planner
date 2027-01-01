@@ -4,6 +4,8 @@ import * as geo from './geo.js';
 
 const URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const cache = new Map(); // key -> Promise<Float32Array|null>
+let decoder = null;
+const png = () => decoder || (decoder = import('../vendor/fastpng.js').then((m) => m.decode));
 
 function tileXY(lat, lon, z) {
   const n = 2 ** z;
@@ -18,18 +20,21 @@ function loadTile(z, x, y) {
   x = ((x % n) + n) % n;
   const key = `${z}/${x}/${y}`;
   if (cache.has(key)) return cache.get(key);
-  const p = fetch(URL(z, x, y))
-    .then((r) => (r.ok ? r.blob() : null))
-    // No colour management: a gamma/ICC tweak of one step in red is a 256 m error.
-    .then((b) => (b ? createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null))
-    .then((img) => {
-      if (!img) return null;
-      const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
-      const g = cv.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, 256, 256).data;
+  // Decode the PNG in JavaScript, not through a canvas: browsers may alter canvas pixels
+  // (Brave's fingerprint protection adds noise, colour management shifts values), and a
+  // one-step change in red is a 256 m error in the height.
+  const p = Promise.all([fetch(URL(z, x, y)), png()])
+    .then(async ([r, dec]) => {
+      if (!r.ok) return null;
+      const img = dec(new Uint8Array(await r.arrayBuffer()));
+      const ch = img.channels, d = img.data, pal = img.palette;
       const out = new Float32Array(256 * 256);
-      for (let i = 0; i < out.length; i++) out[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+      for (let i = 0; i < out.length; i++) {
+        let R, G, B;
+        if (pal) { const c = pal[d[i]]; R = c[0]; G = c[1]; B = c[2]; }
+        else { R = d[i * ch]; G = d[i * ch + 1]; B = d[i * ch + 2]; }
+        out[i] = R * 256 + G + B / 256 - 32768;
+      }
       return out;
     })
     .catch(() => null);

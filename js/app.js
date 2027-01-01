@@ -155,6 +155,7 @@ let map, redMk, blackMk;
 function initMap() {
   map = new maplibregl.Map({
     container: 'map',
+    maxPitch: 80,   // Tilt can look out to the horizon, over the hills
     style: {
       version: 8,
       sources: {
@@ -245,7 +246,7 @@ function set3d(on) {
   if (on) {
     map.setTerrain({ source: 'dem', exaggeration: 1 });
     map.setLayoutProperty('bld3d', 'visibility', 'visible');
-    map.easeTo({ pitch: 65, zoom: Math.min(map.getZoom(), 14), duration: 900 });
+    map.easeTo({ pitch: 70, zoom: Math.min(map.getZoom(), 14), duration: 900 });
   } else {
     map.setTerrain(null);
     map.setLayoutProperty('bld3d', 'visibility', 'none');
@@ -1291,7 +1292,11 @@ function layoutChrome() {
     bottom = H - tb.getBoundingClientRect().top + gap;
     left = $('panels').getBoundingClientRect().right;
   }
-  if (map) map.setPadding({ top: uiTop, bottom, left, right: 0 });
+  // setPadding stops any running map animation or gesture (tilting, rotating), so only
+  // touch it when the chrome really changed size.
+  const pad = { top: Math.round(uiTop), bottom: Math.round(bottom), left: Math.round(left), right: 0 };
+  const cur = map && map.getPadding();
+  if (map && (!cur || ['top', 'bottom', 'left'].some((k) => Math.abs((cur[k] || 0) - pad[k]) > 2))) map.setPadding(pad);
 }
 
 function placeViewfinder() {

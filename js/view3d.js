@@ -100,7 +100,8 @@ async function loadFree() {
   $('r3Status').textContent = 'Loading buildings…';
   try {
     const n = await free3d.loadBuildings(viewer, st.red, st.black);
-    $('r3Status').textContent = n ? `${n} buildings loaded from OpenStreetMap. Heights are estimates where none are mapped.` : 'No buildings mapped around here in OpenStreetMap.';
+    const w = free3d.waterCount() ? ' Rivers and lakes shown in blue.' : '';
+    $('r3Status').textContent = (n ? `${n} buildings loaded from OpenStreetMap. Heights are estimates where none are mapped.` : 'No buildings mapped around here in OpenStreetMap.') + w;
   } catch {
     $('r3Status').textContent = 'Could not load buildings right now. Close and reopen 3D to try again.';
   }
@@ -168,6 +169,12 @@ async function start() {
     sc.sun.show = true; sc.moon.show = true;
     viewer.clock.shouldAnimate = false;
     sc.postRender.addEventListener(overlay);
+    sc.preRender.addEventListener(() => {
+      if (mode !== 'camera' || camH == null) return;
+      const r = ctx.state.red, h = sc.globe.getHeight(C.Cartographic.fromDegrees(r.lon, r.lat));
+      const off = Math.max(1.5, ctx.state.hRed.offset);
+      if (Number.isFinite(h) && h + off > camH + 0.5 && source !== 'google') { camH = h + off; placeCamera(); }
+    });
     new C.ScreenSpaceEventHandler(sc.canvas).setInputAction((e) => {
       if (mode === 'fly' && placing) placeAt(e.position);
     }, C.ScreenSpaceEventType.LEFT_CLICK);
@@ -195,6 +202,7 @@ async function start() {
     if (source === 'free') loadFree();
   }
   viewer.useDefaultRenderLoop = true;
+  if ($('r3Status').textContent === 'Loading 3D engine…') $('r3Status').textContent = '';
   setMode('camera');
   syncClock();
   await groundHeight();
@@ -208,7 +216,13 @@ async function groundHeight() {
   camH = off;
   if (source === 'free') {
     const e = await terrain.elevation(r, 14).catch(() => null);
-    camH = (e ?? ctx.state.hRed.ground ?? 0) + off; surfOffset = 0;
+    // the drawn ground can sit a little above the point sample (hillsides): take the higher
+    let g = e ?? ctx.state.hRed.ground ?? 0;
+    try {
+      const [t] = await C.sampleTerrain(viewer.terrainProvider, 13, [C.Cartographic.fromDegrees(r.lon, r.lat)]);
+      if (Number.isFinite(t.height)) g = Math.max(g, t.height);
+    } catch { /* keep the point sample */ }
+    camH = g + off; surfOffset = 0;
     return;
   }
   $('r3Status').textContent = 'Finding the ground at the camera pin…';
